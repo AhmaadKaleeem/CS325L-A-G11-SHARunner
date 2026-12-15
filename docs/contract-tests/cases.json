@@ -1,0 +1,527 @@
+{
+  "session": "cccccccccccccccccccccccccccccccc",
+  "submission": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "request": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "cases": [
+    {
+      "id": "CT-01",
+      "target": "ipc",
+      "stimuli": [
+        {
+          "channel": "contest_to_runner.chunk",
+          "value": "SUB|aaaa"
+        },
+        {
+          "channel": "contest_to_runner.chunk",
+          "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaa|cpp|/tmp/sharunner/stage/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/main.cpp|1000|65536\n"
+        },
+        {
+          "channel": "checker_to_runner.chunk",
+          "value": "RUN|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|1|/tmp/sharunner/tests/sum-01/1.in\nRUN|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|2|/tmp/sharunner/tests/sum-01/2.in\n"
+        }
+      ],
+      "expected": [
+        {
+          "channel": "parsed",
+          "value": "SUB"
+        },
+        {
+          "channel": "parsed",
+          "value": "RUN:1"
+        },
+        {
+          "channel": "parsed",
+          "value": "RUN:2"
+        }
+      ]
+    },
+    {
+      "id": "CT-02",
+      "target": "ipc",
+      "stimuli": [
+        {
+          "channel": "contest_to_runner.chunk",
+          "value": "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX\nSUB|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|cpp|/tmp/sharunner/stage/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/main.cpp|1000|65536\n"
+        },
+        {
+          "channel": "writer",
+          "value": "EAGAIN then writable"
+        }
+      ],
+      "expected": [
+        {
+          "channel": "reject",
+          "value": "overlong"
+        },
+        {
+          "channel": "parsed",
+          "value": "SUB"
+        },
+        {
+          "channel": "write",
+          "value": "one complete frame"
+        }
+      ]
+    },
+    {
+      "id": "CT-03",
+      "target": "pipeline",
+      "stimuli": [
+        {
+          "channel": "contest_to_runner",
+          "value": "SUB|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|cpp|/tmp/sharunner/stage/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/main.cpp|1000|65536\n"
+        },
+        {
+          "channel": "contest_to_runner",
+          "value": "SUB|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|cpp|/tmp/sharunner/stage/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/main.cpp|1000|65536\n"
+        },
+        {
+          "channel": "runner_to_checker",
+          "value": "COMPILED|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|OK|/tmp/sharunner/run/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/program\n"
+        },
+        {
+          "channel": "runner_to_checker",
+          "value": "RES|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|1|EXIT:0|12|1536|/tmp/sharunner/run/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/test-1.out\n"
+        },
+        {
+          "channel": "runner_to_checker",
+          "value": "RES|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|1|EXIT:0|12|1536|/tmp/sharunner/run/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/test-1.out\n"
+        },
+        {
+          "channel": "compare",
+          "value": "equal"
+        },
+        {
+          "channel": "checker_to_contest",
+          "value": "VERDICT|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|AC|1/1\n"
+        }
+      ],
+      "expected": [
+        {
+          "channel": "checker_to_runner",
+          "value": "RUN|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|1|/tmp/sharunner/tests/sum-01/1.in\n"
+        },
+        {
+          "channel": "checker_to_contest",
+          "value": "VERDICT|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|AC|1/1\n"
+        },
+        {
+          "channel": "score",
+          "value": "one AC commit"
+        }
+      ]
+    },
+    {
+      "id": "CT-04",
+      "target": "checker",
+      "stimuli": [
+        {
+          "channel": "runner_to_checker",
+          "value": "COMPILED|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|CE|-\n"
+        }
+      ],
+      "expected": [
+        {
+          "channel": "checker_to_contest",
+          "value": "VERDICT|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|CE|0/0\n"
+        }
+      ]
+    },
+    {
+      "id": "CT-05",
+      "target": "supervisor-contest",
+      "stimuli": [
+        {
+          "channel": "gui_to_contest",
+          "value": "CANCEL|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n"
+        },
+        {
+          "channel": "gui_to_contest",
+          "value": "CANCEL|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n"
+        },
+        {
+          "channel": "checker_to_contest",
+          "value": "VERDICT|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|AC|1/1\n"
+        }
+      ],
+      "expected": [
+        {
+          "channel": "contest_to_gui",
+          "value": "CANCEL_ACK|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb|ACCEPTED\n"
+        },
+        {
+          "channel": "gui_to_checker",
+          "value": "CANCEL|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n"
+        },
+        {
+          "channel": "gui_to_runner",
+          "value": "CANCEL|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n"
+        },
+        {
+          "channel": "history",
+          "value": "Cancelled"
+        },
+        {
+          "channel": "score",
+          "value": "unchanged"
+        }
+      ]
+    },
+    {
+      "id": "CT-06",
+      "target": "contest",
+      "stimuli": [
+        {
+          "channel": "checker_to_contest",
+          "value": "VERDICT|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|AC|1/1\n"
+        },
+        {
+          "channel": "gui_to_contest",
+          "value": "CANCEL|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n"
+        }
+      ],
+      "expected": [
+        {
+          "channel": "score",
+          "value": "one AC commit"
+        },
+        {
+          "channel": "contest_to_gui",
+          "value": "CANCEL_ACK|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb|TOO_LATE\n"
+        }
+      ]
+    },
+    {
+      "id": "CT-07",
+      "target": "checker-supervisor",
+      "stimuli": [
+        {
+          "channel": "runner_to_checker",
+          "value": "LIMIT|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|1|TLE\n"
+        },
+        {
+          "channel": "runner_to_gui",
+          "value": "CLEANUP|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|1|TERMINATING|0|1\n"
+        },
+        {
+          "channel": "runner_to_checker",
+          "value": "RES|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|1|TLE|1000|1536|-\n"
+        },
+        {
+          "channel": "runner_to_gui",
+          "value": "CLEANUP|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|1|CLEANED|1|0\n"
+        }
+      ],
+      "expected": [
+        {
+          "channel": "checker_to_contest",
+          "value": "VERDICT|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|TLE|0/1\n"
+        },
+        {
+          "channel": "gui",
+          "value": "Terminating"
+        },
+        {
+          "channel": "gui",
+          "value": "Cleaned"
+        }
+      ]
+    },
+    {
+      "id": "CT-08",
+      "target": "supervisor-checker",
+      "stimuli": [
+        {
+          "channel": "qprocess",
+          "value": "runner:CrashExit"
+        },
+        {
+          "channel": "qprocess",
+          "value": "runner:CrashExit"
+        }
+      ],
+      "expected": [
+        {
+          "channel": "gui_to_checker",
+          "value": "SERVICE_DOWN|cccccccccccccccccccccccccccccccc|runner|exit\n"
+        },
+        {
+          "channel": "checker_to_contest",
+          "value": "VERDICT|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|IE|0/1\n"
+        },
+        {
+          "channel": "gui",
+          "value": "runner error"
+        }
+      ]
+    },
+    {
+      "id": "CT-09",
+      "target": "supervisor-contest",
+      "stimuli": [
+        {
+          "channel": "qprocess",
+          "value": "checker:CrashExit"
+        }
+      ],
+      "expected": [
+        {
+          "channel": "gui_to_contest",
+          "value": "SERVICE_DOWN|cccccccccccccccccccccccccccccccc|checker|exit\n"
+        },
+        {
+          "channel": "runner",
+          "value": "stop affected work"
+        },
+        {
+          "channel": "history",
+          "value": "Interrupted"
+        },
+        {
+          "channel": "score",
+          "value": "unchanged"
+        }
+      ]
+    },
+    {
+      "id": "CT-10",
+      "target": "supervisor",
+      "stimuli": [
+        {
+          "channel": "runner_to_gui",
+          "value": "READY|cccccccccccccccccccccccccccccccc\n"
+        },
+        {
+          "channel": "checker_to_gui",
+          "value": "READY|cccccccccccccccccccccccccccccccc\n"
+        },
+        {
+          "channel": "contest_to_gui",
+          "value": "READY|cccccccccccccccccccccccccccccccc\n"
+        },
+        {
+          "channel": "signal",
+          "value": "SIGINT"
+        },
+        {
+          "channel": "qprocess",
+          "value": "all exited"
+        }
+      ],
+      "expected": [
+        {
+          "channel": "gui_to_contest",
+          "value": "START|cccccccccccccccccccccccccccccccc\n"
+        },
+        {
+          "channel": "admission",
+          "value": "closed"
+        },
+        {
+          "channel": "fifo",
+          "value": "unlink after exit"
+        }
+      ]
+    },
+    {
+      "id": "CT-11",
+      "target": "checker-runner",
+      "stimuli": [
+        {
+          "channel": "artifact",
+          "value": "wrong submission path"
+        },
+        {
+          "channel": "artifact",
+          "value": "release requested with comparator lease"
+        },
+        {
+          "channel": "artifact",
+          "value": "last lease closed"
+        }
+      ],
+      "expected": [
+        {
+          "channel": "artifact",
+          "value": "rejected"
+        },
+        {
+          "channel": "artifact",
+          "value": "retained"
+        },
+        {
+          "channel": "artifact",
+          "value": "eligible for removal"
+        }
+      ]
+    },
+    {
+      "id": "CT-12",
+      "target": "contest",
+      "stimuli": [
+        {
+          "channel": "checker_to_contest",
+          "value": "VERDICT|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|AC|1/1\n"
+        },
+        {
+          "channel": "helper",
+          "value": "scorer exits"
+        },
+        {
+          "channel": "checker_to_contest",
+          "value": "VERDICT|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|AC|1/1\n"
+        }
+      ],
+      "expected": [
+        {
+          "channel": "score",
+          "value": "one AC commit"
+        },
+        {
+          "channel": "helper",
+          "value": "reap old and replay one committed record"
+        },
+        {
+          "channel": "score",
+          "value": "no duplicate"
+        }
+      ]
+    },
+    {
+      "id": "CT-13",
+      "target": "runner",
+      "stimuli": [
+        {
+          "channel": "jobs",
+          "value": "10 runnable"
+        },
+        {
+          "channel": "event",
+          "value": "two completions coalesced"
+        },
+        {
+          "channel": "event",
+          "value": "cancel during second launch"
+        }
+      ],
+      "expected": [
+        {
+          "channel": "slots",
+          "value": "peak 2"
+        },
+        {
+          "channel": "reaping",
+          "value": "one record per child"
+        },
+        {
+          "channel": "group",
+          "value": "no signal before registration"
+        },
+        {
+          "channel": "slots",
+          "value": "restored after cleanup"
+        }
+      ]
+    },
+    {
+      "id": "CT-14",
+      "target": "checker",
+      "stimuli": [
+        {
+          "channel": "comparator",
+          "value": "one active"
+        },
+        {
+          "channel": "signal",
+          "value": "SIGUSR1"
+        },
+        {
+          "channel": "signal",
+          "value": "SIGINT"
+        },
+        {
+          "channel": "comparator",
+          "value": "lease closed"
+        }
+      ],
+      "expected": [
+        {
+          "channel": "checker_to_gui",
+          "value": "QUEUE_STATUS|0|1\n"
+        },
+        {
+          "channel": "checker_to_gui",
+          "value": "STOPPED|cccccccccccccccccccccccccccccccc\n"
+        }
+      ]
+    },
+    {
+      "id": "CT-15",
+      "target": "contest",
+      "stimuli": [
+        {
+          "channel": "clock",
+          "value": "deadline-1ms"
+        },
+        {
+          "channel": "submit",
+          "value": "before"
+        },
+        {
+          "channel": "clock",
+          "value": "deadline"
+        },
+        {
+          "channel": "submit",
+          "value": "exactly"
+        },
+        {
+          "channel": "clock",
+          "value": "deadline+1000ms"
+        },
+        {
+          "channel": "submit",
+          "value": "after"
+        }
+      ],
+      "expected": [
+        {
+          "channel": "admission",
+          "value": "before:queued"
+        },
+        {
+          "channel": "admission",
+          "value": "exactly:Late"
+        },
+        {
+          "channel": "admission",
+          "value": "after:Late"
+        }
+      ]
+    },
+    {
+      "id": "CT-16",
+      "target": "supervisor-runner",
+      "stimuli": [
+        {
+          "channel": "control",
+          "value": "silence past agreed deadline"
+        },
+        {
+          "channel": "runner_to_checker",
+          "value": "stale execution result"
+        }
+      ],
+      "expected": [
+        {
+          "channel": "gui_to_checker",
+          "value": "SERVICE_DOWN|cccccccccccccccccccccccccccccccc|runner|timeout\n"
+        },
+        {
+          "channel": "score",
+          "value": "unchanged"
+        }
+      ]
+    }
+  ]
+}

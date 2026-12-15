@@ -1,0 +1,38 @@
+# Local agent tooling and generated graph
+/.claude/
+/graphify-out/
+
+# Build and test output
+/build/
+/build-*/
+/out/
+/dist/
+cmake-build-*/
+CMakeFiles/
+CMakeCache.txt
+CMakeUserPresets.json
+compile_commands.json
+Testing/
+*.o
+*.obj
+*.a
+*.so
+*.dll
+*.exe
+*.elf
+*.img
+*.user
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+
+# Local configuration and editor state
+/.venv/
+.env
+.env.*
+!.env.example
+/.idea/
+/.vscode/
+.DS_Store
+Thumbs.db
