@@ -9,3 +9,12 @@ Rules for anyone changing process, signal, timing or interface code. They apply 
 - Use monotonic timing for deadlines and queue metrics. State every measured unit, keep the raw observations, and record the command, workload, seed, software versions and machine details for experiment reproduction.
 - Keep mandatory tests and experimental tools separable. Use controlled synthetic submissions for demonstrations and keep hidden inputs, expected output and private paths out of inappropriate GUI views.
 - Review protocol, lifecycle and path changes with all affected owners. Record the decision and update the contract fixtures before merging interface changes. New software dependencies and toolchain choices require agreement.
+
+## C++ code
+
+- Use C++17 and the standard library first.
+- Write `using namespace std;` in `.cpp` files after the includes. Do not write it in headers. Use `std::` in headers.
+- Keep modules: one `.hpp` and one `.cpp` for each responsibility, with `#pragma once`.
+- Include in each file only what that file uses. Do not add one header that includes every library.
+- If the build becomes slow, use CMake `target_precompile_headers`.
+- Use RAII and `const`. Prefer `string`, `vector` and smart pointers to raw memory.
