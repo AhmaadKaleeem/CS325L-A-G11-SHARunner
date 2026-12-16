@@ -20,6 +20,8 @@ Proposed additive Runner → Checker frame: `LIMIT|id|test|TLE/MLE`. LIMIT may p
 - `bin_path` is the prepared artifact for OK and `-` for CE. `ms` is captured CPU time and `kb` is reported peak RSS, never wall time or virtual size. `out_path` is a completed artifact or `-` when no output is available. `passed/total` counts successful comparisons and the full planned inventory, with `0/0` allowed before discovery (e.g. early CE or IE). Validate `0 ≤ passed ≤ total`.
 - Proposed `exit` values within the existing field are `EXIT:n`, `SIG:n`, `TLE`, `MLE` or `IE`. `EXIT:0` is eligible for comparison. Nonzero exit and unexpected signals map to RE. Managed cancellation uses the control path. Reason and timing evidence belong to Runner.
 - Checker issues one outstanding RUN per submission. There is one attempt per ordinal, no automatic retries. The execution identifier is the tuple `(session,id,test)`. A custom execution uses `test=0` only on control messages. Duplicate messages do not create new work or score events. Conflicting duplicates fail or escalate the active submission.
+- Proposed ranges: a frame is at most 4095 bytes including LF. `EXIT:n` takes 0–255 and `SIG:n` takes 1–64. Integers are unsigned 32-bit.
+- Proposed path alphabet: `A–Z a–z 0–9 . _ - /`, under `/tmp/sharunner/`, with no empty, `.` or `..` segment. `src_path` sits in `stage/<id>/`, `bin_path`, `out_path` and diagnostics in `run/<id>/`, and judged `in_path` in `tests/`. Custom-run source and input roots are not yet fixed.
 - Pass artifacts by the allowed paths in [integration](integration-contracts.md). Keep source, test bytes and program output off FIFO messages. A partial record is invalid when its session ends.
 
 ## GUI and QProcess control
