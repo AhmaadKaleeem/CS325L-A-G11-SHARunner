@@ -1,6 +1,7 @@
 #include "runner/prepare.hpp"
 
 #include "runner/execute.hpp"
+#include "runner/fd.hpp"
 
 #include <fcntl.h>
 #include <sys/sendfile.h>
@@ -28,29 +29,30 @@ bool private_dir(const string& path) {
            (info.st_mode & 077) == 0;
 }
 
-// Opens the source one time, so that a change of the path cannot change the file.
-// O_NONBLOCK: the open of a FIFO must not wait.
-bool copy_source(const string& from, const string& to) {
-    const int in = open(from.c_str(), O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+bool copy_source(int in, const string& to) {
     if (in < 0) return false;
     struct stat info{};
-    const int out = fstat(in, &info) == 0 && S_ISREG(info.st_mode)
-                        ? open(to.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600)
-                        : -1;
-    ssize_t sent = -1;
-    if (out >= 0) {
-        do sent = sendfile(out, in, nullptr, 1 << 20);
-        while (sent > 0 || (sent < 0 && errno == EINTR));
-        close(out);
-    }
-    close(in);
-    return sent == 0;
+    if (fstat(in, &info) != 0 || !S_ISREG(info.st_mode)) return false;
+    Fd out(open(to.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600));
+    if (out.get() < 0) return false;
+    off_t offset = 0;
+    ssize_t sent;
+    do sent = sendfile(out.get(), in, &offset, 1 << 20);
+    while (sent > 0 || (sent < 0 && errno == EINTR));
+    return sent == 0 && out.reset() == 0;
 }
 
 }  // namespace
 
 Prepared prepare(const string& id, const string& lang, const string& src_path,
                  const string& root) {
+    // O_NONBLOCK prevents a FIFO open from waiting.
+    Fd source(open(src_path.c_str(), O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC));
+    return prepare(id, lang, source.get(), root);
+}
+
+Prepared prepare(const string& id, const string& lang, int source_fd, const string& root,
+                 RunnerSignals* signals, ResourceMonitor* monitor) {
     Prepared result{false, {}, "", "", true};
 
     string name;
@@ -65,7 +67,7 @@ Prepared prepare(const string& id, const string& lang, const string& src_path,
         return result;
     result.dir = dir;
 
-    if (!copy_source(src_path, dir + "/" + name)) return result;
+    if (!copy_source(source_fd, dir + "/" + name)) return result;
 
     // The names are relative, so that compiler messages do not show private paths.
     vector<string> compile;
@@ -77,9 +79,10 @@ Prepared prepare(const string& id, const string& lang, const string& src_path,
     RunSpec spec{compile, dir, "", "", result.diag_path, kCompileCpuLimitMs,
                  kCompileMemoryLimitKb};
     spec.skip_task_limit = true;  // the limit counts all tasks of the user: it can give a false CE
-    RunResult run = execute(spec);
+    spec.enforce_wall_limit = true;
+    RunResult run = execute(spec, signals, monitor);
     result.ok = run.exit == "EXIT:0";
-    result.internal_error = run.exit == "IE";
+    result.internal_error = run.exit.compare(0, 5, "EXIT:") != 0;
     if (result.ok) {
         if (lang == "python")
             result.argv = {"python3", dir + "/" + name};

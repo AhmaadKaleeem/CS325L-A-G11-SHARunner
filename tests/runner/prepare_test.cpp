@@ -127,6 +127,16 @@ int main() {
     assert(chmod((tmp + "/real").c_str(), 0777) == 0);
     assert(prepare(new_id(), "python", source, tmp + "/real").internal_error);
 
+    // A tool crash is an infrastructure failure, even for valid source.
+    const string tool = tmp + "/gcc";
+    ofstream(tool) << "#!/bin/sh\nkill -TERM $$\n";
+    assert(chmod(tool.c_str(), 0700) == 0);
+    const string saved_path = getenv("PATH");
+    assert(setenv("PATH", tmp.c_str(), 1) == 0);
+    const Prepared tool_failure = prepare(new_id(), "c", write_source("int main(void) {}"), tmp);
+    assert(setenv("PATH", saved_path.c_str(), 1) == 0);
+    assert(!tool_failure.ok && tool_failure.internal_error);
+
     fs::remove_all(tmp);
     assert(waitpid(-1, nullptr, WNOHANG) == -1 && errno == ECHILD);  // no zombie
 }

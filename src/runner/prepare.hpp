@@ -14,3 +14,11 @@ struct Prepared {
 // The workspace is <root>/run/<id>.
 Prepared prepare(const std::string& id, const std::string& lang, const std::string& src_path,
                  const std::string& root = "/tmp/sharunner");
+
+// The caller keeps ownership of the open source file.
+class RunnerSignals;
+class ResourceMonitor;
+
+Prepared prepare(const std::string& id, const std::string& lang, int source_fd,
+                 const std::string& root, RunnerSignals* signals = nullptr,
+                 ResourceMonitor* monitor = nullptr);

@@ -1,0 +1,189 @@
+import os
+from pathlib import Path
+import select
+import signal
+import subprocess
+import sys
+import tempfile
+from time import monotonic
+
+
+def block_dispatch_signals():
+    signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGCHLD, signal.SIGINT})
+
+
+def child_pids(runner_pid):
+    tasks = Path(f'/proc/{runner_pid}/task')
+    return {pid for task in tasks.iterdir() for pid in (task / 'children').read_text().split()}
+
+
+def run_case(binary, root):
+    names = ('contest_to_runner', 'checker_to_runner', 'runner_to_checker')
+    fifo = [root / (name + '.fifo') for name in names]
+    for path in fifo:
+        os.mkfifo(path, 0o600)
+    submission = 'a' * 32
+    stage = root / 'stage' / submission
+    stage.mkdir(parents=True)
+    source = stage / 'source.py'
+    source.write_text('import sys\n'
+                      'sys.stdout.buffer.write(b"o" * (512 * 1024))\n'
+                      'data = sys.stdin.buffer.read()\n'
+                      'sys.stdout.buffer.write(b"x" * (8 * 1024 * 1024) if data == b"cap" else data)\n')
+    (stage / 'link').symlink_to(source)
+    tests = root / 'tests'
+    tests.mkdir()
+    input_file = tests / 'input'
+    input_file.write_bytes(b'i' * (512 * 1024))
+    (tests / 'cap').write_bytes(b'cap')
+    (tests / 'link').symlink_to(source)
+
+    contest, checker, replies = [os.open(p, os.O_RDWR | os.O_NONBLOCK) for p in fifo]
+    pending = b''
+
+    def receive():
+        nonlocal pending
+        while b'\n' not in pending:
+            assert select.select([replies], [], [], 3)[0], 'Runner reply timed out'
+            pending += os.read(replies, 4096)
+        line, pending = pending.split(b'\n', 1)
+        return line.decode().split('|')
+
+    try:
+        with subprocess.Popen([binary, str(root)], preexec_fn=block_dispatch_signals) as runner:
+            try:
+                sub = f'SUB|{submission}|python|{source}|5000|262144\n'.encode()
+                overlong = sub.replace(b'|5000|', b'|' + b'0' * 4096 + b'5000|')
+                forbidden = sub.replace(os.fsencode(source), os.fsencode(stage / 'link'))
+                os.write(contest, overlong[:4096])
+                os.write(contest, overlong[4096:] + forbidden + b'SUB|broken\r\nSUB|bad\x00line\n' + sub[:44])
+                assert not select.select([replies], [], [], 0.1)[0]
+                # Fill the reply FIFO and force a whole-frame retry.
+                filler = b'F' * os.fpathconf(replies, 'PC_PIPE_BUF')
+                filled = 0
+                try:
+                    while True:
+                        filled += os.write(replies, filler)
+                except BlockingIOError:
+                    pass
+                os.write(contest, sub[44:] + sub)
+                artifact = root / 'run' / submission / 'main.py'
+                for _ in range(200):
+                    if (artifact.parent / '__pycache__').exists():
+                        break
+                    select.select([], [], [], 0.01)
+                else:
+                    raise AssertionError('Runner did not prepare submission under backpressure')
+                select.select([], [], [], 0.1)
+                while filled:
+                    chunk = os.read(replies, min(filled, 4096))
+                    assert chunk == b'F' * len(chunk)
+                    filled -= len(chunk)
+                assert receive() == ['COMPILED', submission, 'OK', str(artifact)]
+
+                def run(test, path):
+                    return f'RUN|{submission}|{test}|{path}\n'.encode()
+
+                os.write(checker, sub + run(1, tests / '..' / 'unpublished') +
+                         run(1, input_file) + run(1, input_file) + run(2, tests / 'link') +
+                         run(3, input_file) + run(4, tests / 'cap'))
+                for test in ('1', '2', '3', '4'):
+                    message = receive()
+                    assert message[:3] == ['RES', submission, test], message
+                    assert all(field.isdecimal() for field in message[4:6]), message
+                    if test in ('2', '4'):
+                        assert message[3:] == ['IE', '0', '0', '-'], message
+                    else:
+                        assert message[3] == 'EXIT:0', message
+                        output = Path(message[6])
+                        assert output.parent == artifact.parent, message
+                        assert output.read_bytes() == b'o' * (512 * 1024) + input_file.read_bytes()
+                assert len(list(artifact.parent.glob('output-*'))) == 2
+
+                invalid_id = 'b' * 32
+                broken = root / 'stage' / invalid_id / 'broken.py'
+                broken.parent.mkdir()
+                broken.write_text('def (:\n')
+                os.write(contest, f'SUB|{invalid_id}|python|{broken}|5000|262144\n'.encode())
+                assert receive() == ['COMPILED', invalid_id, 'CE', '-']
+
+                loop_id = 'c' * 32
+                loop = root / 'stage' / loop_id / 'loop.cpp'
+                loop.parent.mkdir()
+                loop.write_text('int main() { volatile unsigned n = 0; for (;;) ++n; }\n')
+                os.write(contest, f'SUB|{loop_id}|cpp|{loop}|1000|65536\n'.encode())
+                assert receive()[:3] == ['COMPILED', loop_id, 'OK']
+                started = monotonic()
+                os.write(checker, f'RUN|{loop_id}|1|{input_file}\n'.encode())
+                reply = receive()
+                elapsed_ms = (monotonic() - started) * 1000
+                assert reply[:4] == ['RES', loop_id, '1', 'TLE'], reply
+                assert not child_pids(runner.pid), 'AT-02 left a child process'
+                print(f'AT-02: TLE after {elapsed_ms:.1f} ms wall, {reply[4]} ms CPU, child reaped')
+                assert 1000 <= elapsed_ms <= 1200, f'AT-02 outside 1,000–1,200 ms: {elapsed_ms:.1f} ms'
+                assert not pending and not select.select([replies], [], [], 0.1)[0]
+
+                stop_id = 'd' * 32
+                sleeper = root / 'stage' / stop_id / 'sleeper.py'
+                sleeper.parent.mkdir()
+                sleeper.write_text('import os, signal, sys, time\n'
+                                   'if sys.stdin.buffer.read(1):\n'
+                                   '    signal.signal(signal.SIGTERM, signal.SIG_IGN)\n'
+                                   'with open("started", "w") as f: f.write(str(os.getpid()))\n'
+                                   'time.sleep(10)\n')
+                os.write(contest, f'SUB|{stop_id}|python|{sleeper}|1000|65536\n'.encode())
+                frame = receive()
+                assert frame[:3] == ['COMPILED', stop_id, 'OK'], frame
+                workspace = Path(frame[3]).parent
+                empty_input = tests / 'empty'
+                empty_input.touch()
+                sleeping_since = monotonic()
+                os.write(checker, f'RUN|{stop_id}|1|{empty_input}\n'.encode())
+                reply = receive()
+                sleep_elapsed_ms = (monotonic() - sleeping_since) * 1000
+                assert reply[:4] == ['RES', stop_id, '1', 'TLE'], reply
+                assert 1000 <= sleep_elapsed_ms <= 1200, sleep_elapsed_ms
+                assert int(reply[4]) < 500, 'Sleeping case must exercise the wall limit'
+                assert not child_pids(runner.pid), 'Sleeping test left a child process'
+                print(f'M4: sleeping child hit the wall limit at {sleep_elapsed_ms:.1f} ms, {reply[4]} ms CPU')
+
+                started = workspace / 'started'
+                started.unlink()
+                os.write(checker, f'RUN|{stop_id}|2|{input_file}\nRUN|{stop_id}|3|{input_file}\n'.encode())
+                deadline = monotonic() + 3
+                while not started.exists() or not started.read_text():
+                    assert monotonic() < deadline, 'Shutdown test child did not start'
+                    select.select([], [], [], 0.01)
+                child_pid = int(started.read_text())
+                with_pid = os.pidfd_open(child_pid)
+                try:
+                    tasks = Path(f'/proc/{runner.pid}/task')
+                    threads = {(task / 'comm').read_text().strip() for task in tasks.iterdir()}
+                    assert {'sha-dispatch', 'sha-monitor'} <= threads, threads
+                    assert str(child_pid) in child_pids(runner.pid)
+                    shutdown_started = monotonic()
+                    runner.send_signal(signal.SIGINT)
+                    assert runner.wait(timeout=2) == 0, 'Runner did not shut down cleanly'
+                    assert not Path(f'/proc/{child_pid}').exists(), 'Runner left a live child or zombie'
+                    assert not (workspace / 'output-3').exists(), 'Runner dispatched queued work'
+                    assert not select.select([replies], [], [], 0)[0], 'Runner emitted a result on shutdown'
+                    assert all(path.exists() for path in fifo), 'Runner removed session FIFOs'
+                    shutdown_ms = (monotonic() - shutdown_started) * 1000
+                    print(f'M3: SIGINT reaped the active child and stopped Runner in {shutdown_ms:.1f} ms')
+                finally:
+                    try:
+                        signal.pidfd_send_signal(with_pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                    os.close(with_pid)
+            finally:
+                runner.terminate()
+                runner.wait(timeout=3)
+    finally:
+        for fd in (contest, checker, replies):
+            os.close(fd)
+
+
+if __name__ == '__main__':
+    with tempfile.TemporaryDirectory(prefix='sharunner-ipc-') as directory:
+        run_case(sys.argv[1], Path(directory))

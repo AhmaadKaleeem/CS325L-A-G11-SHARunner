@@ -1,6 +1,6 @@
 # Requirements traceability
 
-Requirement IDs identify academic coverage in the design. A linked test or experiment is planned evidence. All items are at documentation status and have no application test results yet.
+Requirement IDs identify academic coverage. See the linked test or experiment for the current evidence and integration status.
 
 | Requirement | G11 source | Owner | Design / evidence |
 |---|---|---|---|
@@ -8,9 +8,9 @@ Requirement IDs identify academic coverage in the design. A linked test or exper
 | G11-LANG | §§1, 3 pp. 1–2. C, C++, Python, per-submission workspace | Ahmad | [Integration](../integration-contracts.md), AT-01 and supplementary language checks |
 | G11-IPC | §§2, 4 pp. 1–2. Four named FIFOs and one-line atomic writes, paths only, helper pipes | All | [Protocol](../ipc-protocol.md), CT-01–CT-04, CT-11, ADR-001 |
 | G11-A-M1 | §3 pp. 1–2. fork/execvp, CPU/AS/NPROC, wait4 and metrics | Ahmad | [Process management](../process-management.md), AT-01, AT-02, CT-13, ADR-002 |
-| G11-A-M2 | §3 p. 2. stdin/stdout pipes and poll on incoming FIFOs | Ahmad | [Protocol](../ipc-protocol.md), CT-01, CT-02, CT-03, high-output evidence |
-| G11-A-M3 | §3 p. 2. SIGCHLD SA_NOCLDSTOP, self-pipe and SIGINT stop | Ahmad | [Process management](../process-management.md), CT-10, CT-13, ADR-002 |
-| G11-A-M4 | §3 p. 2. Dispatcher and monitor, 256 KiB stack, /proc every 50 ms, wall deadline | Ahmad | [Process management](../process-management.md), AT-02 |
+| G11-A-M2 | §3 p. 2. stdin/stdout pipes and poll on incoming FIFOs | Ahmad | [Protocol](../ipc-protocol.md), [verified Runner IPC tests](../testing.md#runner-ipc-evidence-g11-a-m2), CT-01–CT-04 |
+| G11-A-M3 | §3 p. 2. SIGCHLD SA_NOCLDSTOP, self-pipe and SIGINT stop | Ahmad | [Runner signal evidence](../testing.md#runner-signal-evidence-g11-a-m3), CT-10, CT-13, ADR-002 |
+| G11-A-M4 | §3 p. 2. Dispatcher and monitor, 256 KiB stack, /proc every 50 ms, wall deadline | Ahmad | [Runner thread evidence](../testing.md#runner-thread-evidence-g11-a-m4), AT-02 |
 | G11-A-M5 | §3 p. 2. Two run slots and queue/active mutex | Ahmad | [Process management](../process-management.md), CT-13 |
 | G11-A-M6 | §3 p. 2. FCFS versus RR, workload and queue metrics | Ahmad | EXP-01, DEC-09 |
 | G11-A-M7 | §3 p. 2. Run Code panel, editor and metrics | Ahmad with Sherbaz | AT-01, AT-02 |
