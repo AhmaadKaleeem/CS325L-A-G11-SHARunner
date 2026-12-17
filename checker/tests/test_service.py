@@ -1,0 +1,277 @@
+"""The real Checker process against a mock Runner, Contest and GUI.
+
+Usage: test_service.py <sharunner-checker> <sha-compare>
+Uses /tmp/sharunner, so it refuses to run while that directory exists.
+"""
+
+import json
+import os
+import select
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+ROOT = Path("/tmp/sharunner")
+CASES = Path(__file__).resolve().parents[2] / "docs" / "contract-tests" / "cases.json"
+SESSION = "c" * 32
+CHECKER, COMPARE = (str(Path(a).resolve()) for a in sys.argv[1:3])
+failures = 0
+
+
+def check(what, got, want):
+    global failures
+    if got != want:
+        failures += 1
+        print(f"FAIL {what}: got {got!r}, want {want!r}")
+
+
+class Lines:
+    """Complete lines from a non-blocking descriptor."""
+
+    def __init__(self, fd):
+        self.fd, self.buf = fd, b""
+        os.set_blocking(fd, False)
+
+    def next(self, timeout=10.0):
+        end = time.monotonic() + timeout
+        while b"\n" not in self.buf:
+            if not select.select([self.fd], [], [], max(0, end - time.monotonic()))[0]:
+                return None
+            data = os.read(self.fd, 4096)
+            if not data:
+                return None
+            self.buf += data
+        line, self.buf = self.buf.split(b"\n", 1)
+        return line.decode()
+
+
+class Checker:
+    def __init__(self, problems, compare=COMPARE):
+        self.fifo = {}
+        for name in ("runner_to_checker", "checker_to_runner", "checker_to_contest"):
+            path = ROOT / f"{name}.fifo"
+            if not path.exists():
+                os.mkfifo(path, 0o600)
+            self.fifo[name] = os.open(path, os.O_RDWR | os.O_NONBLOCK)
+        self.proc = subprocess.Popen([CHECKER, SESSION, str(problems), compare],
+                                     stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        self.run = Lines(self.fifo["checker_to_runner"])
+        self.contest = Lines(self.fifo["checker_to_contest"])
+        self.gui = Lines(self.proc.stdout.fileno())
+
+    def runner(self, line):
+        os.write(self.fifo["runner_to_checker"], (line + "\n").encode())
+
+    def gui_command(self, line):
+        self.proc.stdin.write((line + "\n").encode())
+        self.proc.stdin.flush()
+
+    def stop(self):
+        """Close stdin; returns the exit status and the GUI lines still to come."""
+        self.proc.stdin.close()
+        rest = []
+        while (line := self.gui.next()) is not None:
+            rest.append(line)
+        status = self.proc.wait(timeout=10)
+        for fd in self.fifo.values():
+            os.close(fd)
+        return status, rest
+
+
+def submission(sid, problem):
+    (ROOT / "stage" / sid).mkdir(parents=True)
+    (ROOT / "stage" / sid / "manifest").write_text(problem + "\n")
+    (ROOT / "run" / sid).mkdir(parents=True)
+
+
+def compiled(sid, status="OK"):
+    path = f"{ROOT}/run/{sid}/program" if status == "OK" else "-"
+    return f"COMPILED|{sid}|{status}|{path}"
+
+
+def result(sid, test, exit_kind, output):
+    path = ROOT / "run" / sid / f"test-{test}.out"
+    if output is not None:
+        path.write_bytes(output)
+    return f"RES|{sid}|{test}|{exit_kind}|12|1536|{path}"
+
+
+def no_children(pid):
+    end = time.monotonic() + 5
+    while time.monotonic() < end:
+        kids = "".join(p.read_text() for p in Path(f"/proc/{pid}/task").glob("*/children"))
+        if not kids.strip():
+            return True
+        time.sleep(0.01)
+    return False
+
+
+def problem(directory, key, cases, mode=None):
+    (directory / key).mkdir(parents=True)
+    for number, (given, expected) in enumerate(cases, 1):
+        (directory / key / f"{number}.in").write_bytes(given)
+        (directory / key / f"{number}.out").write_bytes(expected)
+    if mode:
+        (directory / key / "mode").write_text(mode + "\n")
+
+
+def judge(c, sid, key, outputs, exit_kind="EXIT:0"):
+    """Drive one submission like the Runner would; returns (verdict line, release line)."""
+    submission(sid, key)
+    c.runner(compiled(sid))
+    for test, output in enumerate(outputs, 1):
+        check(f"{sid[:2]} RUN {test}", c.run.next(), f"RUN|{sid}|{test}|{ROOT}/tests/{key}/{test}.in")
+        c.runner(result(sid, test, exit_kind, output))
+    return c.contest.next(), c.gui.next()
+
+
+def verdict(sid, name, ratio):
+    return f"VERDICT|{sid}|{name}|{ratio}", f"RELEASE|{sid}"
+
+
+def scenarios(problems):
+    c = Checker(problems)
+    check("ready", c.gui.next(), f"READY|{SESSION}")
+    published = ROOT / "tests" / "two" / "1.out"
+    check("published copy is read-only", published.stat().st_mode & 0o777, 0o400)
+
+    # contract cases, stimuli and expected lines straight from the shared fixtures
+    cases = {case["id"]: case for case in json.loads(CASES.read_text())["cases"]}
+    sid = "a" * 32
+    submission(sid, "sum-01")
+    stimuli = [s["value"] for s in cases["CT-03"]["stimuli"] if s["channel"] == "runner_to_checker"]
+    (ROOT / "run" / sid / "test-1.out").write_bytes(b"5\n")
+    os.write(c.fifo["runner_to_checker"], stimuli[0].encode())
+    check("CT-03 RUN", c.run.next() + "\n", cases["CT-03"]["expected"][0]["value"])
+    os.write(c.fifo["runner_to_checker"], "".join(stimuli[1:]).encode())
+    check("CT-03 VERDICT", c.contest.next() + "\n", cases["CT-03"]["expected"][1]["value"])
+    check("CT-03 RELEASE", c.gui.next(), f"RELEASE|{sid}")
+    check("CT-03 one verdict only", c.contest.next(0.3), None)
+
+    ce = "b" * 32
+    submission(ce, "two")
+    c.runner(compiled(ce, "CE"))
+    check("CE", (c.contest.next(), c.gui.next()), verdict(ce, "CE", "0/0"))
+
+    for sid, key, outputs, exit_kind, want in [
+        ("1" * 32, "two", [b"1  \n\n", b"2\t\n"], "EXIT:0", ("AC", "2/2")),  # AT-04
+        ("2" * 32, "two", [b"1\n", b"3\n"], "EXIT:0", ("WA", "1/2")),
+        ("3" * 32, "strict", [b"1 \n"], "EXIT:0", ("WA", "0/1")),
+        ("4" * 32, "two", [b""], "EXIT:1", ("RE", "0/2")),
+        ("5" * 32, "two", [b""], "SIG:11", ("RE", "0/2")),
+        ("6" * 32, "two", [b""], "TLE", ("TLE", "0/2")),
+        ("7" * 32, "two", [b""], "MLE", ("MLE", "0/2")),
+        ("8" * 32, "two", [None], "EXIT:0", ("IE", "0/2")),  # output file missing
+    ]:
+        check(want, judge(c, sid, key, outputs, exit_kind), verdict(sid, *want))
+
+    unknown = "9" * 32
+    submission(unknown, "no-such-problem")
+    c.runner(compiled(unknown))
+    check("unknown problem", (c.contest.next(), c.gui.next()), verdict(unknown, "IE", "0/0"))
+
+    many = [str(n) * 16 for n in (41, 42, 43, 45, 46)]
+    for sid in many:
+        submission(sid, "two")
+        c.runner(compiled(sid))
+    runs = sorted(c.run.next() for _ in many)
+    check("parallel RUN", runs, [f"RUN|{s}|1|{ROOT}/tests/two/1.in" for s in many])
+    for sid in many:
+        c.runner(result(sid, 1, "EXIT:0", b"1\n"))
+    runs = sorted(c.run.next() for _ in many)
+    check("parallel RUN 2", runs, [f"RUN|{s}|2|{ROOT}/tests/two/2.in" for s in many])
+    for sid in many:
+        c.runner(result(sid, 2, "EXIT:0", b"2\n"))
+    check("parallel verdicts", sorted(c.contest.next() for _ in many),
+          [f"VERDICT|{s}|AC|2/2" for s in many])
+    check("parallel releases", sorted(c.gui.next() for _ in many), [f"RELEASE|{s}" for s in many])
+    check("comparators reaped", no_children(c.proc.pid), True)
+
+    # AT-05 / CT-08: Runner dies mid-evaluation
+    down = "f" * 32
+    submission(down, "two")
+    c.runner(compiled(down))
+    c.run.next()
+    c.gui_command(f"SERVICE_DOWN|{'d' * 32}|runner|exit")  # another session: ignored
+    check("foreign session", c.contest.next(0.3), None)
+    for _ in range(2):
+        c.gui_command(f"SERVICE_DOWN|{SESSION}|runner|exit")
+    check("runner down", (c.contest.next(), c.gui.next()), verdict(down, "IE", "0/2"))
+    check("runner down once", c.contest.next(0.3), None)
+
+    check("stop", c.stop(), (0, [f"STOPPED|{SESSION}"]))
+
+
+def broken_comparators(problems, work):
+    for name, body in [("missing", None), ("garbage", "echo maybe"), ("crash", "echo AC; kill -9 $$"),
+                       ("status", "echo AC; exit 3"), ("flood", "yes AC | head -c 100000")]:
+        fake = work / f"compare-{name}"
+        if body:
+            fake.write_text(f"#!/bin/sh\n{body}\n")
+            fake.chmod(0o700)
+        c = Checker(problems, str(fake))
+        c.gui.next()
+        sid = format(len(name), "x") + name.encode().hex().ljust(31, "0")[:31]
+        check(name, judge(c, sid, "two", [b"1\n"]), verdict(sid, "IE", "0/2"))
+        check(f"{name} stop", c.stop(), (0, [f"STOPPED|{SESSION}"]))
+
+
+def shutdown_waits(problems, work):
+    """CT-14: STOPPED only after the running comparator has finished."""
+    slow = work / "compare-slow"
+    slow.write_text("#!/bin/sh\nsleep 1\necho AC\n")
+    slow.chmod(0o700)
+    c = Checker(problems, str(slow))
+    c.gui.next()
+    sid = "0" * 31 + "1"
+    submission(sid, "strict")
+    c.runner(compiled(sid))
+    c.run.next()
+    c.runner(result(sid, 1, "EXIT:0", b"1\n"))
+    time.sleep(0.3)
+    started = time.monotonic()
+    status, lines = c.stop()
+    check("waited for comparator", time.monotonic() - started > 0.5, True)
+    check("drain", (status, lines), (0, [f"RELEASE|{sid}", f"STOPPED|{SESSION}"]))
+
+
+def bad_problems(work):
+    for name, files in [("gap", ["1.in", "1.out", "3.in", "3.out"]), ("no-out", ["1.in"]),
+                        ("empty", [])]:
+        directory = work / f"bad-{name}"
+        (directory / "p").mkdir(parents=True)
+        for f in files:
+            (directory / "p" / f).write_text("1\n")
+        c = Checker(directory)
+        check(f"{name} problem refused", (c.gui.next(), c.proc.wait(timeout=10)), (None, 1))
+        c.stop()
+
+
+def main():
+    if ROOT.exists():
+        print(f"{ROOT} exists; stop SHA Runner and remove it first")
+        return 1
+    ROOT.mkdir(mode=0o700)
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            problems = work / "problems"
+            problem(problems, "sum-01", [(b"2 3\n", b"5\n")])
+            problem(problems, "two", [(b"a\n", b"1\n"), (b"b\n", b"2\n")])
+            problem(problems, "strict", [(b"a\n", b"1\n")], "exact")
+            scenarios(problems)
+            shutil.rmtree(ROOT / "stage")
+            shutil.rmtree(ROOT / "run")
+            broken_comparators(problems, work)  # also a second start over published files
+            shutdown_waits(problems, work)
+            bad_problems(work)
+    finally:
+        shutil.rmtree(ROOT)
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
