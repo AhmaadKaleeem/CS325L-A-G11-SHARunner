@@ -6,7 +6,7 @@ set(CMAKE_C_STANDARD_REQUIRED ON)
 
 option(IPC_SANITIZE "Build with address and undefined-behaviour sanitizers" OFF)
 
-add_library(sharunner_ipc STATIC src/codec.c)
+add_library(sharunner_ipc STATIC src/codec.c src/framer.c)
 target_include_directories(sharunner_ipc PUBLIC include)
 target_compile_definitions(sharunner_ipc PRIVATE _GNU_SOURCE)
 target_compile_options(sharunner_ipc PUBLIC -Wall -Wextra -Werror)
@@ -17,7 +17,7 @@ endif()
 
 include(CTest)
 if(BUILD_TESTING)
-  foreach(name codec)
+  foreach(name codec framer)
     add_executable(test_${name} tests/test_${name}.c)
     target_link_libraries(test_${name} PRIVATE sharunner_ipc)
     target_compile_definitions(test_${name} PRIVATE _GNU_SOURCE)
