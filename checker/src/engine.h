@@ -36,12 +36,18 @@ int engine_frame(engine *g, const ipc_msg *m);
 /* Runner is gone: every unfinished evaluation ends as IE. */
 void engine_runner_down(engine *g);
 
+/* GUI Cancel: the id gets no further RUN or VERDICT. CANCEL_ACK STOPPED follows once no
+ * comparator holds it. Unknown ids are remembered; repeats are ignored. */
+void engine_cancel(engine *g, const char *id, const char *request);
+
+/* Comparisons queued and not yet taken. */
+int engine_queued(const engine *g);
 /* Takes one queued comparison; 0 if none. Every taken job needs engine_compare_done. */
 int engine_next_job(engine *g, engine_job *job);
 /* verdict is IPC_AC, IPC_WA or IPC_IE. */
 void engine_compare_done(engine *g, const char *id, int verdict);
 
-/* Takes the next frame to send (RUN, VERDICT or RELEASE); 0 if none. */
+/* Takes the next frame to send (RUN, VERDICT, RELEASE or CANCEL_ACK); 0 if none. */
 int engine_pop(engine *g, ipc_msg *out);
 
 #endif

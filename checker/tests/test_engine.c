@@ -13,6 +13,8 @@ static int failures;
 #define RUN(id, n) "RUN|" id "|" n "|/tmp/sharunner/tests/sum-01/" n ".in\n"
 #define VERDICT(id, v, r) "VERDICT|" id "|" v "|" r "\n"
 #define RELEASE(id) "RELEASE|" id "\n"
+#define REQ "dddddddddddddddddddddddddddddddd"
+#define ACK(id) "CANCEL_ACK|" id "|" REQ "|STOPPED\n"
 
 static uint32_t tests;
 static int lookup(void *ctx, const char *id, engine_problem *out) {
@@ -45,7 +47,7 @@ static const char *sent(engine *g) {
     all[0] = '\0';
     while (engine_pop(g, &m)) {
         ipc_channel ch = m.op == IPC_RUN ? IPC_CHECKER_TO_RUNNER
-                       : m.op == IPC_VERDICT ? IPC_CHECKER_TO_CONTEST : IPC_CHECKER_TO_GUI;
+                       : m.op == IPC_VERDICT ? IPC_CHECKER_TO_CONTEST : IPC_CHECKER_TO_GUI; /* RELEASE, CANCEL_ACK */
         CHECK(ipc_format(ch, &m, one, sizeof one, &len) == IPC_OK);
         memcpy(all + used, one, len);
         all[used += len] = '\0';
@@ -160,6 +162,59 @@ int main(void) {
     engine_runner_down(g);
     CHECK(!engine_next_job(g, &j));
     SENT(g, VERDICT(A, "IE", "0/1") RELEASE(A) VERDICT(B, "IE", "0/1") RELEASE(B));
+
+    /* Cancel while waiting for a result: acknowledged at once, nothing else ever (CT-05) */
+    g = fresh(2);
+    feed(g, OK(A));
+    sent(g);
+    engine_cancel(g, A, REQ);
+    SENT(g, ACK(A));
+    engine_cancel(g, A, REQ);
+    feed(g, RES(A, "1", "EXIT:0"));
+    feed(g, OK(A));
+    engine_runner_down(g);
+    SENT(g, "");
+
+    /* Cancel before anything is known, and before the RUN was sent */
+    g = fresh(2);
+    engine_cancel(g, A, REQ);
+    SENT(g, ACK(A));
+    CHECK(feed(g, OK(A)) == 0);
+    SENT(g, "");
+    g = fresh(2);
+    feed(g, OK(A));
+    engine_cancel(g, A, REQ);
+    SENT(g, ACK(A));
+
+    /* queued comparison is dropped; a running one delays the acknowledgment */
+    g = fresh(2);
+    feed(g, OK(A));
+    sent(g);
+    feed(g, RES(A, "1", "EXIT:0"));
+    CHECK(engine_queued(g) == 1);
+    engine_cancel(g, A, REQ);
+    CHECK(engine_queued(g) == 0 && !engine_next_job(g, &j));
+    SENT(g, ACK(A));
+    g = fresh(2);
+    feed(g, OK(A));
+    sent(g);
+    feed(g, RES(A, "1", "EXIT:0"));
+    CHECK(engine_next_job(g, &j) && engine_queued(g) == 0);
+    engine_cancel(g, A, REQ);
+    SENT(g, "");
+    engine_compare_done(g, A, IPC_AC);
+    SENT(g, ACK(A));
+
+    /* a decided but unsent verdict is dropped; a finished id is still acknowledged */
+    g = fresh(2);
+    feed(g, "COMPILED|" A "|CE|-");
+    engine_cancel(g, A, REQ);
+    SENT(g, ACK(A));
+    g = fresh(2);
+    feed(g, "COMPILED|" A "|CE|-");
+    sent(g);
+    engine_cancel(g, A, REQ);
+    SENT(g, ACK(A));
 
     engine_free(fresh(0));
     return failures != 0;

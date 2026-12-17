@@ -13,7 +13,8 @@ typedef struct eval {
     uint32_t test, passed;
     int cmp;
     int verdict; /* -1 while undecided; once set it never changes */
-    int send_run, send_verdict, send_release;
+    int send_run, send_verdict, send_release, send_ack;
+    char request[IPC_TOKEN_LEN + 1]; /* set once the id is cancelled */
     /* last accepted frames, to tell an identical duplicate from a conflicting one */
     int compile;
     char bin[IPC_MAX_FRAME];
@@ -55,7 +56,23 @@ static eval *find(engine *g, const char *id) {
     return e;
 }
 
-static void announce(eval *e) { e->send_verdict = e->send_release = 1; }
+static int cancelled(const eval *e) { return e->request[0] != '\0'; }
+
+/* The evaluation is over and no comparator holds it. */
+static void announce(eval *e) {
+    if (cancelled(e)) e->send_ack = 1; /* STOPPED releases the leases by itself */
+    else e->send_verdict = e->send_release = 1;
+}
+
+static eval *add(engine *g, const char *id) {
+    eval *e = calloc(1, sizeof *e);
+    if (!e) return 0;
+    strcpy(e->id, id);
+    e->verdict = -1;
+    *g->tail = e;
+    g->tail = &e->next;
+    return e;
+}
 
 static void decide(eval *e, int verdict) {
     if (e->verdict >= 0) return;
@@ -76,14 +93,10 @@ static void compiled(engine *g, const ipc_msg *m) {
         if (m->compile != e->compile || strcmp(m->path, e->bin) != 0) decide(e, IPC_IE);
         return;
     }
-    e = calloc(1, sizeof *e);
+    e = add(g, m->id);
     if (!e) return; /* out of memory: Contest's fallback IE covers this id */
-    strcpy(e->id, m->id);
-    e->verdict = -1;
     e->compile = m->compile;
     strcpy(e->bin, m->path);
-    *g->tail = e;
-    g->tail = &e->next;
 
     if (m->compile == IPC_COMPILE_CE) decide(e, IPC_CE);
     else if (g->lookup(g->ctx, e->id, &e->problem) != 0 || e->problem.total == 0) {
@@ -140,6 +153,24 @@ void engine_runner_down(engine *g) {
     for (e = g->head; e; e = e->next) decide(e, IPC_IE);
 }
 
+void engine_cancel(engine *g, const char *id, const char *request) {
+    eval *e = find(g, id);
+    if (!e && !(e = add(g, id))) return;
+    if (cancelled(e)) return;
+    strcpy(e->request, request);
+    e->send_run = e->send_verdict = e->send_release = 0;
+    if (e->verdict < 0) e->verdict = IPC_IE; /* closes the evaluation; never sent */
+    if (e->cmp == CMP_QUEUED) e->cmp = CMP_NONE;
+    if (e->cmp == CMP_NONE) announce(e);
+}
+
+int engine_queued(const engine *g) {
+    const eval *e;
+    int n = 0;
+    for (e = g->head; e; e = e->next) n += e->cmp == CMP_QUEUED;
+    return n;
+}
+
 int engine_next_job(engine *g, engine_job *job) {
     eval *e;
     for (e = g->head; e && e->cmp != CMP_QUEUED; e = e->next) {}
@@ -166,7 +197,7 @@ void engine_compare_done(engine *g, const char *id, int verdict) {
 int engine_pop(engine *g, ipc_msg *out) {
     eval *e;
     for (e = g->head; e; e = e->next) {
-        if (!e->send_run && !e->send_verdict && !e->send_release) continue;
+        if (!e->send_run && !e->send_verdict && !e->send_release && !e->send_ack) continue;
         memset(out, 0, sizeof *out);
         strcpy(out->id, e->id);
         if (e->send_run) {
@@ -181,9 +212,14 @@ int engine_pop(engine *g, ipc_msg *out) {
             out->verdict = e->verdict;
             out->passed = e->passed;
             out->total = e->problem.total;
-        } else {
+        } else if (e->send_release) {
             e->send_release = 0;
             out->op = IPC_RELEASE;
+        } else {
+            e->send_ack = 0;
+            out->op = IPC_CANCEL_ACK;
+            strcpy(out->request, e->request);
+            out->ack = IPC_ACK_STOPPED;
         }
         return 1;
     }
