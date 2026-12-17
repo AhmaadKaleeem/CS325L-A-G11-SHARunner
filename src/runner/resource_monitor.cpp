@@ -42,6 +42,14 @@ long read_rss(int process_fd) {
     return rss_kb;
 }
 
+void wake_dispatcher(int fd) {
+    const char byte = 1;
+    ssize_t count;
+    // A full pipe already has a pending wakeup.
+    do count = write(fd, &byte, 1);
+    while (count < 0 && errno == EINTR);
+}
+
 }  // namespace
 
 ResourceMonitor::~ResourceMonitor() {
@@ -56,10 +64,12 @@ ResourceMonitor::~ResourceMonitor() {
 
 bool ResourceMonitor::start() {
     if (started_) return false;
-    int ends[2];
-    if (pipe2(ends, O_NONBLOCK | O_CLOEXEC) != 0) return false;
-    read_end_.reset(ends[0]);
-    write_end_.reset(ends[1]);
+    for (auto& watch : watches_) {
+        int ends[2];
+        if (pipe2(ends, O_NONBLOCK | O_CLOEXEC) != 0) return false;
+        watch.read_end.reset(ends[0]);
+        watch.write_end.reset(ends[1]);
+    }
 
     pthread_attr_t attributes;
     if (pthread_attr_init(&attributes) != 0) return false;
@@ -69,55 +79,61 @@ bool ResourceMonitor::start() {
     return started_;
 }
 
-void ResourceMonitor::watch(pid_t pid, Clock::time_point deadline, long limit_kb) {
+void ResourceMonitor::watch(pid_t pid, Clock::time_point deadline, long limit_kb, size_t slot) {
     const auto path = "/proc/" + to_string(pid);
+    const int process = open(path.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    const int process_exit = syscall(SYS_pidfd_open, pid, 0);
     lock_guard lock(mutex_);
-    ++generation_;
-    process_.reset(open(path.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
-    process_exit_.reset(syscall(SYS_pidfd_open, pid, 0));
-    deadline_ = deadline;
-    peak_kb_ = 0;
-    limit_kb_ = limit_kb;
-    over_memory_ = false;
-    expired_ = false;
-    watching_ = true;
-    drain();
+    auto& watch = watches_[slot];
+    ++watch.generation;
+    watch.process.reset(process);
+    watch.process_exit.reset(process_exit);
+    watch.deadline = deadline;
+    watch.next_sample = Clock::now() + kSampleInterval;
+    watch.peak_kb = 0;
+    watch.limit_kb = limit_kb;
+    watch.over_memory = false;
+    watch.expired = false;
+    watch.watching = true;
+    drain(slot);
     changed_.notify_one();
 }
 
-void ResourceMonitor::unwatch() {
+void ResourceMonitor::unwatch(size_t slot) {
     lock_guard lock(mutex_);
-    ++generation_;
-    process_.reset();
-    process_exit_.reset();
-    watching_ = false;
-    expired_ = false;
-    drain();
+    auto& watch = watches_[slot];
+    ++watch.generation;
+    watch.process.reset();
+    watch.process_exit.reset();
+    watch.watching = false;
+    watch.expired = false;
+    watch.over_memory = false;
+    drain(slot);
     changed_.notify_one();
 }
 
-bool ResourceMonitor::drain() {
+bool ResourceMonitor::drain(size_t slot) {
     char bytes[64];
     for (;;) {
-        const ssize_t count = read(read_end_.get(), bytes, sizeof bytes);
+        const ssize_t count = read(fd(slot), bytes, sizeof bytes);
         if (count > 0 || (count < 0 && errno == EINTR)) continue;
         return count < 0 && errno == EAGAIN;
     }
 }
 
-bool ResourceMonitor::expired() const {
+bool ResourceMonitor::expired(size_t slot) const {
     lock_guard lock(mutex_);
-    return expired_;
+    return watches_[slot].expired;
 }
 
-bool ResourceMonitor::over_memory() const {
+bool ResourceMonitor::over_memory(size_t slot) const {
     lock_guard lock(mutex_);
-    return over_memory_;
+    return watches_[slot].over_memory;
 }
 
-long ResourceMonitor::peak_kb() const {
+long ResourceMonitor::peak_kb(size_t slot) const {
     lock_guard lock(mutex_);
-    return peak_kb_;
+    return watches_[slot].peak_kb;
 }
 
 void* ResourceMonitor::run(void* self) {
@@ -129,55 +145,43 @@ void* ResourceMonitor::run(void* self) {
 void ResourceMonitor::monitor() {
     unique_lock lock(mutex_);
     while (!stopping_) {
-        changed_.wait(lock, [this] { return watching_ || stopping_; });
-        const auto generation = generation_;
-        auto next_sample = Clock::now() + kSampleInterval;
-
-        while (!stopping_ && watching_ && generation == generation_) {
-            const auto next_event = expired_ ? next_sample : min(deadline_, next_sample);
-            changed_.wait_until(lock, next_event, [this, generation] {
-                return stopping_ || generation != generation_;
-            });
-            if (stopping_ || generation != generation_) break;
-
-            const auto now = Clock::now();
-            if (!expired_ && now >= deadline_) {
-                pollfd exit{process_exit_.get(), POLLIN, 0};
+        auto next_event = Clock::time_point::max();
+        Watch* sample = nullptr;
+        const auto now = Clock::now();
+        for (auto& watch : watches_) {
+            if (!watch.watching) continue;
+            if (now >= watch.deadline) {
+                pollfd exit{watch.process_exit.get(), POLLIN, 0};
                 const int ready = poll(&exit, 1, 0);
-                if (ready == 1 && (exit.revents & (POLLIN | POLLHUP))) {
-                    deadline_ = Clock::time_point::max();
-                    continue;
+                if (exit.fd >= 0 && ready == 0) {
+                    watch.expired = true;
+                    wake_dispatcher(watch.write_end.get());
                 }
                 // The dispatcher has its own deadline if the exit probe fails.
-                if (exit.fd < 0 || ready < 0 || (exit.revents & (POLLERR | POLLNVAL))) {
-                    deadline_ = Clock::time_point::max();
-                    continue;
-                }
-                expired_ = true;
-                const char byte = 1;
-                ssize_t count;
-                // A full pipe already has a pending wakeup.
-                do count = write(write_end_.get(), &byte, 1);
-                while (count < 0 && errno == EINTR);
+                watch.deadline = Clock::time_point::max();
             }
+            next_event = min(next_event, min(watch.deadline, watch.next_sample));
+            if (now >= watch.next_sample && (!sample || watch.next_sample < sample->next_sample))
+                sample = &watch;
+        }
+        if (!sample) {
+            if (next_event == Clock::time_point::max()) changed_.wait(lock);
+            else changed_.wait_until(lock, next_event);
+            continue;
+        }
 
-            if (now >= next_sample) {
-                // Pin the watched PID directory across the unlocked read.
-                Fd process(fcntl(process_.get(), F_DUPFD_CLOEXEC, 3));
-                lock.unlock();
-                const long rss_kb = process.get() >= 0 ? read_rss(process.get()) : 0;
-                lock.lock();
-                if (generation == generation_) {
-                    peak_kb_ = max(peak_kb_, rss_kb);
-                    if (limit_kb_ > 0 && peak_kb_ > limit_kb_ && !over_memory_) {
-                        over_memory_ = true;
-                        const char byte = 1;
-                        ssize_t count;
-                        do count = write(write_end_.get(), &byte, 1);
-                        while (count < 0 && errno == EINTR);
-                    }
-                }
-                next_sample = now + kSampleInterval;
+        // Keep the watched PID directory open across the unlocked read.
+        const auto generation = sample->generation;
+        sample->next_sample = now + kSampleInterval;
+        Fd process(fcntl(sample->process.get(), F_DUPFD_CLOEXEC, 3));
+        lock.unlock();
+        const long rss_kb = process.get() >= 0 ? read_rss(process.get()) : 0;
+        lock.lock();
+        if (generation == sample->generation) {
+            sample->peak_kb = max(sample->peak_kb, rss_kb);
+            if (sample->limit_kb > 0 && sample->peak_kb > sample->limit_kb && !sample->over_memory) {
+                sample->over_memory = true;
+                wake_dispatcher(sample->write_end.get());
             }
         }
     }

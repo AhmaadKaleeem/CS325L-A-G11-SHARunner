@@ -52,7 +52,8 @@ Prepared prepare(const string& id, const string& lang, const string& src_path,
 }
 
 Prepared prepare(const string& id, const string& lang, int source_fd, const string& root,
-                 RunnerSignals* signals, ResourceMonitor* monitor) {
+                 RunnerSignals* signals, ResourceMonitor* monitor,
+                 const function<RunResult(const RunSpec&)>& run_compiler) {
     Prepared result{false, {}, "", "", true};
 
     string name;
@@ -80,7 +81,7 @@ Prepared prepare(const string& id, const string& lang, int source_fd, const stri
                  kCompileMemoryLimitKb};
     spec.skip_task_limit = true;  // the limit counts all tasks of the user: it can give a false CE
     spec.enforce_wall_limit = true;
-    RunResult run = execute(spec, signals, monitor);
+    RunResult run = run_compiler ? run_compiler(spec) : execute(spec, signals, monitor);
     result.ok = run.exit == "EXIT:0";
     result.internal_error = run.exit.compare(0, 5, "EXIT:") != 0;
     if (result.ok) {

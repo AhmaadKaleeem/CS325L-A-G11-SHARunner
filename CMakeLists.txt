@@ -9,10 +9,11 @@ enable_testing()
 
 find_package(Threads REQUIRED)
 add_library(runner src/runner/execute.cpp src/runner/prepare.cpp src/runner/signals.cpp
-                   src/runner/resource_monitor.cpp)
+                   src/runner/resource_monitor.cpp src/runner/job_pool.cpp)
 target_link_libraries(runner PUBLIC Threads::Threads)
 
-add_executable(sharunner-runner src/runner/ipc.cpp)
+add_executable(sharunner-runner src/runner/ipc.cpp src/runner/execution_client.cpp
+                                src/runner/execution_host.cpp)
 target_link_libraries(sharunner-runner runner)
 
 add_executable(execute_test tests/runner/execute_test.cpp)
@@ -38,3 +39,7 @@ set_tests_properties(resource_monitor PROPERTIES TIMEOUT 10)
 add_test(NAME runner_ipc COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/tests/runner/ipc_test.py
                                         $<TARGET_FILE:sharunner-runner>)
 set_tests_properties(runner_ipc PROPERTIES TIMEOUT 20)
+
+add_test(NAME runner_slots COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/tests/runner/slots_test.py
+                                          $<TARGET_FILE:sharunner-runner>)
+set_tests_properties(runner_slots PROPERTIES TIMEOUT 45)

@@ -22,6 +22,7 @@ public:
     bool start();
     bool stopping() const;
     int fd() const { return read_end_.get(); }
+    bool drain() const;
     bool reap(std::vector<ChildExit>& exits, bool wait_for_exit = false) const;
 
 private:

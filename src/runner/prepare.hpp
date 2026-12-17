@@ -1,4 +1,5 @@
 #pragma once
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -18,7 +19,10 @@ Prepared prepare(const std::string& id, const std::string& lang, const std::stri
 // The caller keeps ownership of the open source file.
 class RunnerSignals;
 class ResourceMonitor;
+struct RunResult;
+struct RunSpec;
 
 Prepared prepare(const std::string& id, const std::string& lang, int source_fd,
                  const std::string& root, RunnerSignals* signals = nullptr,
-                 ResourceMonitor* monitor = nullptr);
+                 ResourceMonitor* monitor = nullptr,
+                 const std::function<RunResult(const RunSpec&)>& run_compiler = {});

@@ -1,5 +1,8 @@
 #include "runner/execute.hpp"
+#include "runner/execution_client.hpp"
+#include "runner/execution_host.hpp"
 #include "runner/fd.hpp"
+#include "runner/job_pool.hpp"
 #include "runner/prepare.hpp"
 #include "runner/resource_monitor.hpp"
 #include "runner/signals.hpp"
@@ -18,8 +21,9 @@
 #include <charconv>
 #include <chrono>
 #include <cstdio>
-#include <functional>
+#include <deque>
 #include <map>
+#include <memory>
 #include <set>
 #include <string>
 #include <string_view>
@@ -33,6 +37,7 @@ using namespace std;
 namespace {
 
 constexpr long kFrameLimitBytes = 4096;
+constexpr size_t kPendingReplies = 256;
 constexpr chrono::milliseconds kReplyTimeout{1000};
 constexpr string_view kPathChars =
     "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._/";
@@ -94,28 +99,42 @@ long frame_limit(int fd) {
     return min(kFrameLimitBytes, fpathconf(fd, _PC_PIPE_BUF));
 }
 
-bool send_frame(int fd, const string& frame, const RunnerSignals& signals) {
-    const long limit = frame_limit(fd);
-    if (limit <= 0 || frame.size() >= static_cast<size_t>(limit)) return false;
-    const auto deadline = chrono::steady_clock::now() + kReplyTimeout;
-    while (!signals.stopping()) {
-        const ssize_t count = write(fd, frame.data(), frame.size());
-        if (count >= 0) return static_cast<size_t>(count) == frame.size();
-        if (errno != EAGAIN && errno != EINTR) return false;
-        const auto left = chrono::ceil<chrono::milliseconds>(deadline - chrono::steady_clock::now());
-        if (left.count() <= 0) return false;
-        pollfd channels[]{{fd, POLLOUT, 0}, {signals.fd(), POLLIN, 0}};
-        const int ready = poll(channels, 2, static_cast<int>(left.count()));
-        if (ready < 0 && errno == EINTR) continue;
-        if (ready <= 0 || ((channels[0].revents | channels[1].revents) &
-                           (POLLERR | POLLHUP | POLLNVAL))) return false;
-        if (channels[1].revents & POLLIN) {
-            vector<ChildExit> exits;
-            if (!signals.reap(exits)) return false;
-        }
+class Replies {
+public:
+    explicit Replies(int fd) : fd_(fd), limit_(frame_limit(fd)) {}
+    bool push(string frame) {
+        if (limit_ <= 0 || frame.size() >= static_cast<size_t>(limit_) || frames_.size() >= kPendingReplies)
+            return false;
+        if (frames_.empty()) reset_deadline();
+        frames_.push_back(move(frame));
+        return true;
     }
-    return true;
-}
+    bool flush() {
+        while (!frames_.empty()) {
+            if (chrono::steady_clock::now() >= deadline_) return false;
+            const auto& frame = frames_.front();
+            const ssize_t count = write(fd_, frame.data(), frame.size());
+            if (count < 0 && errno == EINTR) continue;
+            if (count < 0 && errno == EAGAIN) return true;
+            if (count < 0 || static_cast<size_t>(count) != frame.size()) return false;
+            frames_.pop_front();
+            reset_deadline();
+        }
+        return true;
+    }
+    int fd() const { return frames_.empty() ? -1 : fd_; }
+    int timeout_ms() const {
+        if (frames_.empty()) return -1;
+        const auto left = chrono::ceil<chrono::milliseconds>(deadline_ - chrono::steady_clock::now());
+        return max(0, static_cast<int>(left.count()));
+    }
+private:
+    void reset_deadline() { deadline_ = chrono::steady_clock::now() + kReplyTimeout; }
+    int fd_;
+    long limit_;
+    deque<string> frames_;
+    chrono::steady_clock::time_point deadline_{};
+};
 
 // One write, no waiting and no reaping. For use while a program runs.
 void try_send(int fd, const string& frame) {
@@ -150,34 +169,47 @@ struct Submission {
 
 class Runner {
 public:
-    Runner(const string& root, int directory, int replies, RunnerSignals& signals,
-           ResourceMonitor& monitor)
-        : root_(root), directory_(directory), replies_(replies), signals_(signals), monitor_(monitor) {}
+    Runner(const string& root, int directory, Replies& replies, RunnerSignals& signals,
+           ResourceMonitor& monitor, JobPool& jobs)
+        : root_(root), directory_(directory), replies_(replies), signals_(signals),
+          monitor_(monitor), jobs_(jobs) {}
 
     bool stopping() const { return signals_.stopping(); }
 
     bool submit(vector<string> message) {
         if (message.size() != 6 || message[0] != "SUB" || !valid_id(message[1])) return true;
         const string id = message[1];
-        const string& lang = message[2];
+        const string language = message[2];
         const string& path = message[3];
         int tl_ms, ml_kb;
-        if ((lang != "c" && lang != "cpp" && lang != "python") ||
+        if ((language != "c" && language != "cpp" && language != "python") ||
             !under(path, root_ + "/stage/" + id + "/") ||
             !positive(message[4], tl_ms) || !positive(message[5], ml_kb)) return true;
 
         const auto found = submissions_.find(id);
         if (found != submissions_.end()) return found->second.request == message;
 
-        Fd source(open_beneath(directory_, relative(path), O_RDONLY));
-        if (source.get() < 0) return errno == ELOOP || errno == EXDEV;
-        if (!regular(source.get())) return true;
-        Prepared program = prepare(id, lang, source.get(), root_, &signals_, &monitor_);
-        if (stopping()) return true;
-        const string bin = program.ok ? program.argv.back() : "-";
-        const string status = program.ok ? "OK" : program.internal_error ? "IE" : "CE";
-        submissions_.emplace(id, Submission{move(message), move(program), tl_ms, ml_kb, {}});
-        return send_frame(replies_, "COMPILED|" + id + "|" + status + "|" + bin + "\n", signals_);
+        auto source = make_shared<Fd>(open_beneath(directory_, relative(path), O_RDONLY));
+        if (source->get() < 0) return errno == ELOOP || errno == EXDEV;
+        if (!regular(source->get())) return true;
+        submissions_.emplace(id, Submission{move(message), {}, tl_ms, ml_kb, {}});
+        return jobs_.enqueue(id, false, [this, id, language, source](JobPool::Lane& lane) {
+            bool cleanup_failed = false;
+            Prepared program = prepare(id, language, source->get(), root_, nullptr, nullptr,
+                [&](const RunSpec& spec) {
+                    const auto result = execute_isolated(spec, monitor_, lane);
+                    cleanup_failed = !result.group_clean;
+                    if (cleanup_failed) jobs_.fail();
+                    return result;
+                });
+            lane.publish([this, id, program = move(program), cleanup_failed]() mutable {
+                if (cleanup_failed) return false;
+                const string bin = program.ok ? program.argv.back() : "-";
+                const string status = program.ok ? "OK" : program.internal_error ? "IE" : "CE";
+                submissions_.at(id).program = move(program);
+                return replies_.push("COMPILED|" + id + "|" + status + "|" + bin + "\n");
+            });
+        });
     }
 
     bool run(const vector<string>& message) {
@@ -191,56 +223,21 @@ public:
         const auto [test, inserted] = sub.tests.emplace(ordinal, message[3]);
         if (!inserted) return test->second == message[3];
 
-        const string name = "output-" + to_string(ordinal);
-        string path = sub.program.dir + "/" + name;
-        Fd input(open_beneath(directory_, relative(message[3]), O_RDONLY));
-        Fd workspace(open_beneath(directory_, relative(sub.program.dir), O_DIRECTORY));
-        RunResult result{"IE", 0, 0};
-        if (regular(input.get()) && workspace.get() >= 0) {
-            Fd output(open_beneath(workspace.get(), name.c_str(), O_WRONLY | O_CREAT | O_EXCL, 0600));
-            if (output.get() >= 0) {
-                RunSpec spec{sub.program.argv, sub.program.dir, "", "", "", sub.tl_ms, sub.ml_kb};
-                spec.input_fd = input.get();
-                spec.output_fd = output.get();
-                spec.enforce_wall_limit = true;
-                spec.cancel = &cancel_;
-                spec.control_fd = control_active_ ? STDIN_FILENO : -1;
-                spec.on_control = poll_control_;
-                spec.on_limit = [&](const char* verdict) {
-                    try_send(replies_, "LIMIT|" + id + "|" + message[2] + "|" + verdict + "\n");
-                };
-                spec.on_cleanup = [&](const char* phase, int reaped, int remaining) {
-                    emit_event("CLEANUP|" + id + "|" + message[2] + "|" + phase + "|" + to_string(reaped) +
-                               "|" + to_string(remaining) + "\n");
-                };
-                running_ = id;
-                cancel_ = false;
-                result = execute(spec, &signals_, &monitor_);
-                running_.clear();
-                cancel_ = false;
-                if (!result.group_clean) result.exit = "IE";  // cleanup failed: no verdict from this run
-                Fd published(open_beneath(directory_, relative(path), O_PATH));
-                if (!same_file(output.get(), published.get())) result.exit = "IE";
-                if (output.reset() != 0) result.exit = "IE";
-                if (result.exit == "IE" || result.cancelled) unlinkat(workspace.get(), name.c_str(), 0);
-                if (result.cancelled) return true;  // a cancelled run never reaches comparison
-            }
-        }
-        if (result.exit == "IE") path = "-";
-        return send_frame(replies_, "RES|" + id + "|" + message[2] + "|" + result.exit + "|" +
-                          to_string(result.cpu_ms) + "|" + to_string(result.peak_kb) + "|" + path + "\n", signals_);
+        return jobs_.enqueue(id, true, [this, message, ordinal, program = sub.program,
+                                       tl_ms = sub.tl_ms, ml_kb = sub.ml_kb](JobPool::Lane& lane) {
+            run_job(message, ordinal, program, tl_ms, ml_kb, lane);
+        });
     }
 
-    // GUI control commands from stdin. CANCEL|id|request is the only command.
     bool control(const vector<string>& message) {
         if (message.size() != 3 || message[0] != "CANCEL" || !valid_id(message[1]) || !valid_id(message[2]))
             return true;
         const string& id = message[1];
-        if (!cancelled_.insert(id).second) return true;  // repeated cancel
-        if (id == running_) {
-            cancel_ = true;  // execute() reports the cleanup phases
-        } else if (submissions_.count(id)) {
-            emit_event("CLEANUP|" + id + "|0|CLEANED|0|0\n");  // queued work: nothing to kill
+        if (!cancelled_.insert(id).second) return true;
+        if (jobs_.cancel(id)) return true;
+        if (submissions_.count(id)) {
+            cleanup_reported_.insert(id);
+            emit_event("CLEANUP|" + id + "|0|CLEANED|0|0\n");
         } else {
             cancelled_.erase(id);
             emit_event("CANCEL_ACK|" + id + "|" + message[2] + "|UNKNOWN\n");
@@ -248,27 +245,77 @@ public:
         return true;
     }
 
-    void enable_control(function<bool()> poll_control) {
-        poll_control_ = move(poll_control);
-        control_active_ = true;
-    }
-    void disable_control() { control_active_ = false; }
-    bool control_active() const { return control_active_; }
-
 private:
+    void run_job(const vector<string>& message, int ordinal, const Prepared& program,
+                 int tl_ms, int ml_kb, JobPool::Lane& lane) {
+        const string key = message[1] + "|" + message[2];
+        const string name = "output-" + to_string(ordinal);
+        string path = program.dir + "/" + name;
+        Fd input(open_beneath(directory_, relative(message[3]), O_RDONLY));
+        Fd workspace(open_beneath(directory_, relative(program.dir), O_DIRECTORY));
+        RunResult result{"IE", 0, 0};
+        string terminal_cleanup;
+        if (regular(input.get()) && workspace.get() >= 0) {
+            Fd output(open_beneath(workspace.get(), name.c_str(), O_WRONLY | O_CREAT | O_EXCL, 0600));
+            if (output.get() >= 0) {
+                RunSpec spec{program.argv, program.dir, "", "", "", tl_ms, ml_kb};
+                spec.input_fd = input.get();
+                spec.output_fd = output.get();
+                spec.enforce_wall_limit = true;
+                spec.on_limit = [&](const char* verdict) {
+                    lane.publish([this, id = message[1], frame = "LIMIT|" + key + "|" + verdict + "\n"] {
+                        return cancelled_.count(id) || replies_.push(frame);
+                    });
+                };
+                spec.on_cleanup = [&](const char* phase, int reaped, int remaining) {
+                    const string frame = "CLEANUP|" + key + "|" + phase + "|" + to_string(reaped) +
+                                         "|" + to_string(remaining) + "\n";
+                    if (string_view(phase) == "TERMINATING") {
+                        lane.publish([frame] { emit_event(frame); return true; });
+                    } else {
+                        terminal_cleanup = frame;
+                    }
+                };
+                result = execute_isolated(spec, monitor_, lane);
+                if (!result.group_clean) jobs_.fail();
+                Fd published(open_beneath(directory_, relative(path), O_PATH));
+                if (!same_file(output.get(), published.get())) result.exit = "IE";
+                if (output.reset() != 0) result.exit = "IE";
+                if (result.exit == "IE" || result.cancelled || lane.cancelled())
+                    unlinkat(workspace.get(), name.c_str(), 0);
+            }
+        }
+        if (result.exit == "IE") path = "-";
+        lane.publish([this, id = message[1], key, path, result, dir = program.dir, name,
+                      terminal_cleanup = move(terminal_cleanup)] {
+            if (!result.group_clean) return false;
+            if (result.cancelled) {
+                if (cleanup_reported_.insert(id).second && !terminal_cleanup.empty()) emit_event(terminal_cleanup);
+                return true;
+            }
+            if (cancelled_.count(id)) {
+                Fd workspace(open_beneath(directory_, relative(dir), O_DIRECTORY));
+                if (workspace.get() >= 0 && path != "-") unlinkat(workspace.get(), name.c_str(), 0);
+                if (cleanup_reported_.insert(id).second)
+                    emit_event("CLEANUP|" + key + "|CLEANED|" + to_string(result.reaped) + "|0\n");
+                return true;
+            }
+            return replies_.push("RES|" + key + "|" + result.exit + "|" + to_string(result.cpu_ms) + "|" +
+                                 to_string(result.peak_kb) + "|" + path + "\n");
+        });
+    }
+
     const char* relative(const string& path) const { return path.c_str() + root_.size() + 1; }
 
     const string& root_;
     int directory_;
-    int replies_;
+    Replies& replies_;
     RunnerSignals& signals_;
     ResourceMonitor& monitor_;
+    JobPool& jobs_;
     map<string, Submission> submissions_;
     set<string> cancelled_;
-    string running_;
-    bool cancel_ = false;
-    bool control_active_ = false;
-    function<bool()> poll_control_;
+    set<string> cleanup_reported_;
 };
 
 struct Inbound {
@@ -304,7 +351,7 @@ struct Inbound {
     }
 };
 
-bool serve(const string& root, RunnerSignals& signals, ResourceMonitor& monitor) {
+bool serve(const string& root, RunnerSignals& signals, ResourceMonitor& monitor, JobPool& jobs) {
     if (!valid_path(root)) return false;
     Fd directory(open(root.c_str(), O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW));
     struct stat info{};
@@ -315,41 +362,60 @@ bool serve(const string& root, RunnerSignals& signals, ResourceMonitor& monitor)
     Fd replies(open_fifo(directory.get(), "runner_to_checker.fifo"));
     if (contest.get() < 0 || checker.get() < 0 || replies.get() < 0) return false;
 
-    Runner runner(root, directory.get(), replies.get(), signals, monitor);
-    pollfd channels[]{{contest.get(), POLLIN, 0}, {checker.get(), POLLIN, 0}, {signals.fd(), POLLIN, 0},
-                      {-1, POLLIN, 0}};
+    Replies outbound(replies.get());
+    Runner runner(root, directory.get(), outbound, signals, monitor, jobs);
     Inbound inputs[]{Inbound(contest.get()), Inbound(checker.get())};
     if (inputs[0].limit <= 0 || inputs[1].limit <= 0) return false;
     // The GUI sends commands on stdin when the Runner is its QProcess child. Other stdin is ignored.
     struct stat stdin_info{};
     Inbound control_input(STDIN_FILENO);
-    if (fstat(STDIN_FILENO, &stdin_info) == 0 && S_ISFIFO(stdin_info.st_mode) && control_input.limit > 0) {
-        runner.enable_control([&] {
-            if (control_input.read_frames(STDIN_FILENO, runner, 2)) return true;
-            runner.disable_control();  // end of input: no more commands
-            return false;
-        });
-    }
-    while (!signals.stopping()) {
-        channels[3].fd = runner.control_active() ? STDIN_FILENO : -1;
-        const int ready = poll(channels, 4, -1);
+    bool control_open = fstat(STDIN_FILENO, &stdin_info) == 0 && S_ISFIFO(stdin_info.st_mode) &&
+                        control_input.limit > 0;
+    bool healthy = true, closing = false;
+    for (;;) {
+        if (jobs.failed()) healthy = false;
+        if (!closing && (!healthy || signals.stopping())) {
+            jobs.stop();
+            closing = true;
+        }
+        jobs.reap_requests();
+        for (auto& event : jobs.take_events()) {
+            if (!closing && healthy && !signals.stopping()) healthy = event();
+        }
+        if (closing && jobs.idle()) return healthy && !jobs.failed();
+        if (!closing && (!healthy || signals.stopping())) continue;
+        if (!closing && !outbound.flush()) {
+            healthy = false;
+            continue;
+        }
+
+        pollfd channels[]{{closing ? -1 : contest.get(), POLLIN, 0},
+                          {closing ? -1 : checker.get(), POLLIN, 0},
+                          {signals.fd(), POLLIN, 0},
+                          {!closing && control_open ? STDIN_FILENO : -1, POLLIN, 0},
+                          {jobs.fd(), POLLIN, 0}, {closing ? -1 : outbound.fd(), POLLOUT, 0}};
+        const int ready = poll(channels, 6, closing ? -1 : outbound.timeout_ms());
         if (ready < 0 && errno == EINTR) continue;
-        if (ready < 0) return false;
-        if (channels[2].revents & (POLLERR | POLLHUP | POLLNVAL)) return false;
+        if (ready < 0) {
+            healthy = false;
+            continue;
+        }
+        if (channels[4].revents & POLLIN) jobs.drain();
         if (channels[2].revents & POLLIN) {
-            vector<ChildExit> exits;
-            if (!signals.reap(exits)) return false;
+            if (!signals.drain()) healthy = false;
+            jobs.notify_children();
         }
-        if (channels[3].revents & (POLLIN | POLLHUP | POLLERR) && runner.control_active()) {
-            if (!control_input.read_frames(STDIN_FILENO, runner, 2)) runner.disable_control();
+        for (int index : {0, 1, 2, 4, 5}) {
+            if (channels[index].revents & (POLLERR | POLLHUP | POLLNVAL)) healthy = false;
         }
-        for (int i = 0; i < 2 && !signals.stopping(); ++i) {
-            if (channels[i].revents & (POLLERR | POLLHUP | POLLNVAL)) return false;
-            if ((channels[i].revents & POLLIN) && !inputs[i].read_frames(channels[i].fd, runner, i))
-                return false;
+        if (closing || !healthy || signals.stopping()) continue;
+        if (channels[3].revents & (POLLIN | POLLHUP | POLLERR | POLLNVAL))
+            control_open = control_input.read_frames(STDIN_FILENO, runner, 2);
+        for (int i = 0; i < 2 && healthy && !signals.stopping(); ++i) {
+            if (channels[i].revents & POLLIN)
+                healthy = inputs[i].read_frames(channels[i].fd, runner, i);
         }
     }
-    return true;
 }
 
 bool run_service(const string& root) {
@@ -358,17 +424,25 @@ bool run_service(const string& root) {
     sigaddset(&signals_to_dispatch, SIGINT);
     sigaddset(&signals_to_dispatch, SIGCHLD);
     if (pthread_sigmask(SIG_BLOCK, &signals_to_dispatch, nullptr) != 0) return false;
-
-    // Adopt orphaned descendants of programs, so that cleanup can find and reap them.
+    struct sigaction pipe_action{};
+    pipe_action.sa_handler = SIG_IGN;
+    sigemptyset(&pipe_action.sa_mask);
+    if (sigaction(SIGPIPE, &pipe_action, nullptr) != 0) return false;
+    // If a helper crashes, retain its orphans for cleanup after all jobs stop.
     if (prctl(PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0) != 0) return false;
+
     ResourceMonitor monitor;
-    if (!monitor.start()) return false;
+    JobPool jobs;
+    if (!monitor.start() || !jobs.start()) return false;
     bool stopped = false;
     try {
         thread dispatcher([&] {
             pthread_setname_np(pthread_self(), "sha-dispatch");
             RunnerSignals signals;
-            stopped = signals.start() && serve(root, signals, monitor);
+            if (signals.start()) {
+                stopped = serve(root, signals, monitor, jobs);
+                if (!clean_adopted_children()) stopped = false;
+            }
         });
         dispatcher.join();
     } catch (const system_error&) {
@@ -380,13 +454,14 @@ bool run_service(const string& root) {
 }  // namespace
 
 int main(int argc, char* argv[]) {
-    if (argc > 2) {
-        fputs("Usage: sharunner-runner [session-root]\n", stderr);
-        return 2;
-    }
     if (getuid() == 0 || geteuid() == 0) {
         fputs("Runner requires an unprivileged user.\n", stderr);
         return 1;
+    }
+    if (argc > 1 && string_view(argv[1]) == "--execution-host") return execution_host(argc - 2, argv + 2);
+    if (argc > 2) {
+        fputs("Usage: sharunner-runner [session-root]\n", stderr);
+        return 2;
     }
     if (run_service(argc == 2 ? argv[1] : "/tmp/sharunner")) return 0;
     fputs("Runner IPC session failed (IE).\n", stderr);

@@ -6,6 +6,7 @@
 #include <dirent.h>
 #include <fcntl.h>
 #include <poll.h>
+#include <sys/prctl.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
@@ -223,8 +224,10 @@ struct Child {
         const auto now = Clock::now();
         const bool stopping = signals && signals->stopping();
         const bool cancelled = !terminating && cancel && *cancel;
-        const bool expired = !terminating && monitor && monitor->expired();
-        const bool over_memory = !terminating && monitor && monitor->over_memory();
+        const bool expired = !terminating && ((monitor && monitor->expired()) ||
+                             (spec->external_time && *spec->external_time));
+        const bool over_memory = !terminating && ((monitor && monitor->over_memory()) ||
+                                 (spec->external_memory && *spec->external_memory));
         if (now < deadline && !expired && !over_memory && !cancelled && (!stopping || terminating))
             return true;
 
@@ -417,9 +420,12 @@ RunResult execute(const RunSpec& spec, RunnerSignals* signals, ResourceMonitor* 
     struct sigaction child_interrupt{};
     child_interrupt.sa_handler = SIG_DFL;
     sigemptyset(&child_interrupt.sa_mask);
+    const pid_t supervisor = getpid();
     pid_t pid = fork();
     if (pid == 0) {
-        if (setpgid(0, 0) == 0 && (!signals || sigaction(SIGINT, &child_interrupt, nullptr) == 0) &&
+        if ((!spec.stop_with_supervisor ||
+             (prctl(PR_SET_PDEATHSIG, SIGKILL, 0, 0, 0) == 0 && getppid() == supervisor)) &&
+            setpgid(0, 0) == 0 && (!signals || sigaction(SIGINT, &child_interrupt, nullptr) == 0) &&
             (!dir || fchdir(dir_fd) == 0) && dup2(child_input.get(), 0) >= 0 &&
             dup2(child_output.get(), 1) >= 0 && redirect(err, write_flags, 2) &&
             close_range(3, ~0U, CLOSE_RANGE_CLOEXEC) == 0 &&
@@ -439,7 +445,13 @@ RunResult execute(const RunSpec& spec, RunnerSignals* signals, ResourceMonitor* 
     // Keep the stdin read end until transfer ends, so writes cannot raise SIGPIPE.
     child_output.reset();
     error_write.reset();
-    setpgid(pid, pid);  // Also done in the child. Whichever runs first wins, so the group exists.
+    // The parent must confirm the group before any group signal is allowed.
+    if (setpgid(pid, pid) != 0 && getpgid(pid) != pid) {
+        (void)!kill(pid, SIGKILL);
+        Child child{pid, deadline, signals, monitor};
+        return child.collect(0) && child.reaped ? failed : RunResult{"IE", 0, 0, false};
+    }
+    if (spec.on_started) spec.on_started(pid);
     if (monitor) monitor->watch(pid, deadline, spec.ml_kb);
     const auto fallback = monitor && spec.enforce_wall_limit ? deadline + kMonitorDeadlineFallback : deadline;
     Child child{pid, fallback, signals, monitor};
@@ -451,14 +463,16 @@ RunResult execute(const RunSpec& spec, RunnerSignals* signals, ResourceMonitor* 
     const bool monitor_expired = monitor && monitor->expired();
     if (monitor) monitor->unwatch();
     if (!transferred) {
-        if (!child.reaped && killpg(pid, SIGKILL) == 0) child.collect(0);
-        if (child.reaped) cleanup_group(pid);
-        return failed;
+        if (!child.reaped && (killpg(pid, SIGKILL) == 0 || errno == ESRCH)) child.collect(0);
+        const Cleanup cleanup = child.group_done ? child.cleanup : child.reaped ? cleanup_group(pid)
+                                                                                 : Cleanup{false, 0, 1};
+        return {"IE", 0, 0, cleanup.clean, child.cancel_seen, cleanup.reaped, cleanup.remaining};
     }
     int child_errno = 0;
     if (read_bytes(error_read.get(), &child_errno, sizeof child_errno) != 0 || out_file.reset() != 0)
-        return failed;
-    if (signals && signals->stopping()) return failed;
+        return {"IE", 0, 0, child.cleanup.clean, child.cancel_seen, child.cleanup.reaped, child.cleanup.remaining};
+    if (signals && signals->stopping())
+        return {"IE", 0, 0, child.cleanup.clean, child.cancel_seen, child.cleanup.reaped, child.cleanup.remaining};
     const auto& usage = child.usage;
     const int status = child.status;
 
@@ -478,4 +492,9 @@ RunResult execute(const RunSpec& spec, RunnerSignals* signals, ResourceMonitor* 
     else
         result.exit = "EXIT:" + to_string(WEXITSTATUS(status));
     return result;
+}
+
+bool clean_adopted_children() {
+    // No live helper owns any child at this point. Select only adopted children.
+    return cleanup_group(-1).clean;
 }

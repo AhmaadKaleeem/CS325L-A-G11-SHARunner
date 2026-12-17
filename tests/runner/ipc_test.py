@@ -217,7 +217,7 @@ def run_case(binary, root):
                     tasks = Path(f'/proc/{runner.pid}/task')
                     threads = {(task / 'comm').read_text().strip() for task in tasks.iterdir()}
                     assert {'sha-dispatch', 'sha-monitor'} <= threads, threads
-                    assert str(child_pid) in child_pids(runner.pid)
+                    assert any(str(child_pid) in child_pids(host) for host in child_pids(runner.pid)), child_pid
                     shutdown_started = monotonic()
                     runner.send_signal(signal.SIGINT)
                     assert runner.wait(timeout=2) == 0, 'Runner did not shut down cleanly'

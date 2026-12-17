@@ -5,44 +5,53 @@
 #include <pthread.h>
 #include <sys/types.h>
 
+#include <array>
 #include <chrono>
 #include <condition_variable>
+#include <cstddef>
 #include <mutex>
 
 class ResourceMonitor {
 public:
     using Clock = std::chrono::steady_clock;
+    static constexpr std::size_t kSlots = 2;
 
     ~ResourceMonitor();
     bool start();
-    int fd() const { return read_end_.get(); }
+    int fd(std::size_t slot = 0) const { return watches_[slot].read_end.get(); }
     // limit_kb > 0: signal when the sampled resident memory exceeds it.
-    void watch(pid_t pid, Clock::time_point deadline, long limit_kb = 0);
-    void unwatch();
-    bool drain();
-    bool expired() const;
-    bool over_memory() const;
-    long peak_kb() const;
+    void watch(pid_t pid, Clock::time_point deadline, long limit_kb = 0,
+               std::size_t slot = 0);
+    void unwatch(std::size_t slot = 0);
+    bool drain(std::size_t slot = 0);
+    bool expired(std::size_t slot = 0) const;
+    bool over_memory(std::size_t slot = 0) const;
+    long peak_kb(std::size_t slot = 0) const;
 
 private:
     static void* run(void* self);
     void monitor();
 
-    Fd read_end_;
-    Fd write_end_;
+    struct Watch {
+        Fd read_end;
+        Fd write_end;
+        Fd process;
+        Fd process_exit;
+        Clock::time_point deadline{};
+        Clock::time_point next_sample{};
+        unsigned long generation = 0;
+        long peak_kb = 0;
+        long limit_kb = 0;
+        bool watching = false;
+        bool expired = false;
+        bool over_memory = false;
+    };
+
+    std::array<Watch, kSlots> watches_;
     pthread_t worker_{};
     bool started_ = false;
 
     mutable std::mutex mutex_;
     std::condition_variable changed_;
     bool stopping_ = false;
-    bool watching_ = false;
-    bool expired_ = false;
-    unsigned long generation_ = 0;
-    Fd process_;
-    Fd process_exit_;
-    Clock::time_point deadline_{};
-    long peak_kb_ = 0;
-    long limit_kb_ = 0;
-    bool over_memory_ = false;
 };

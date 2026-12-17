@@ -62,15 +62,17 @@ bool RunnerSignals::stopping() const {
     return stop_requested != 0;
 }
 
-bool RunnerSignals::reap(vector<ChildExit>& exits, bool wait_for_exit) const {
+bool RunnerSignals::drain() const {
     char bytes[256];
     for (;;) {
         const ssize_t count = read(fd(), bytes, sizeof bytes);
         if (count > 0 || (count < 0 && errno == EINTR)) continue;
-        if (count < 0 && errno == EAGAIN) break;
-        return false;
+        return count < 0 && errno == EAGAIN;
     }
+}
 
+bool RunnerSignals::reap(vector<ChildExit>& exits, bool wait_for_exit) const {
+    if (!drain()) return false;
     int options = wait_for_exit ? 0 : WNOHANG;
     for (;;) {
         ChildExit exit{};
