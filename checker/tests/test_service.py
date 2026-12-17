@@ -79,6 +79,9 @@ class Checker:
         while (line := self.gui.next()) is not None:
             rest.append(line)
         status = self.proc.wait(timeout=10)
+        self.unread = []  # what Contest has not read yet, for checks made after the exit
+        while (line := self.contest.next(0.1)) is not None:
+            self.unread.append(line)
         for fd in self.fifo.values():
             os.close(fd)
         return status, rest
@@ -309,7 +312,46 @@ def signals_and_cancel(problems, work):
     c.gui_command(f"CANCEL|{sid}|{req}")
     status, lines = c.stop(close=False)
     check("cancel during drain", (status, lines), (0, [ack(sid), f"STOPPED|{SESSION}"]))
-    check("no verdict after cancel", c.proc.returncode, 0)
+    check("no verdict after cancel", c.unread, [])
+
+    # the Runner exiting during a Ctrl+C shutdown is not a failure: no IE is made up
+    c = Checker(problems, str(slow))
+    c.gui.next()
+    waiting = "e6" * 16
+    submission(waiting, "strict")
+    c.runner(compiled(waiting))
+    c.run.next()
+    sid = "e7" * 16
+    comparing(c, sid)
+    c.proc.send_signal(signal.SIGINT)
+    time.sleep(0.1)
+    c.gui_command(f"SERVICE_DOWN|{SESSION}|runner|exit")
+    check("only the real verdict", c.contest.next(), f"VERDICT|{sid}|AC|1/1")
+    status, lines = c.stop(close=False)
+    check("runner exit during shutdown", (status, lines), (0, [f"RELEASE|{sid}", f"STOPPED|{SESSION}"]))
+    check("no IE", c.unread, [])
+
+    # STOPPED is the last word, even while another channel is still draining
+    c = Checker(problems, str(slow))
+    c.gui.next()
+    for chunk in (b"junk\n" * 800, b"\n"):  # fill the Contest FIFO to the last byte
+        try:
+            while True:
+                os.write(c.fifo["checker_to_contest"], chunk)
+        except BlockingIOError:
+            pass
+    sid = "e8" * 16
+    submission(sid, "strict")
+    c.runner(compiled(sid, "CE"))
+    check("release while Contest is full", c.gui.next(), f"RELEASE|{sid}")
+    c.proc.send_signal(signal.SIGINT)
+    check("stopped", c.gui.next(), f"STOPPED|{SESSION}")
+    c.proc.send_signal(signal.SIGUSR1)
+    time.sleep(0.2)
+    while (line := c.contest.next()) not in (None, f"VERDICT|{sid}|CE|0/0"):
+        pass
+    check("queued verdict still delivered", line, f"VERDICT|{sid}|CE|0/0")
+    check("nothing after STOPPED", c.stop(close=False), (0, []))
 
 
 def bad_problems(work):

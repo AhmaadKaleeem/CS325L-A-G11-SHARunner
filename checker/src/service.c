@@ -207,8 +207,9 @@ static void on_line(void *ctx, ipc_err err, const char *line, size_t len) {
     pthread_mutex_lock(&lock);
     if (ch == IPC_RUNNER_TO_CHECKER)
         queued = engine_frame(results, &m);
-    else if (m.op == IPC_SERVICE_DOWN && m.role == IPC_ROLE_RUNNER && strcmp(m.session, session) == 0)
-        engine_runner_down(results);
+    else if (m.op == IPC_SERVICE_DOWN && m.role == IPC_ROLE_RUNNER && strcmp(m.session, session) == 0) {
+        if (!stop_requested) engine_runner_down(results); /* in a shutdown its exit is expected */
+    }
     else if (m.op == IPC_CANCEL)
         engine_cancel(results, m.id, m.request);
     pthread_mutex_unlock(&lock);
@@ -287,7 +288,7 @@ int main(int argc, char **argv) {
         active = status_active;
         if (due && to_gui.count < IPC_QUEUE_DEPTH) status_due = 0;
         pthread_mutex_unlock(&lock);
-        if (due && to_gui.count < IPC_QUEUE_DEPTH) {
+        if (due && to_gui.count < IPC_QUEUE_DEPTH && !stopped_sent) {
             send_status(IPC_QUEUE_STATUS, queued, active);
             due = 0;
         }
@@ -308,7 +309,7 @@ int main(int argc, char **argv) {
         }
         if (stopped_sent && !pending) break;
         if (stop) fds[0].fd = -1; /* the GUI is still heard: it may cancel while we drain */
-        if (gui_closed) fds[1].fd = -1;
+        if (gui_closed || stopped_sent) fds[1].fd = -1; /* STOPPED is the last word */
 
         if (poll(fds, 6, timeout) < 0 && errno != EINTR) return 1;
         if (fds[0].revents) {
