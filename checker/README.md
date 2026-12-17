@@ -1,7 +1,7 @@
 # Checker and Test Manager
 
 `sharunner-checker` judges submissions; `sha-compare` compares one test's output.
-Covers G11-H-M1, M2, M4 and M5.
+Covers G11-H-M1 to M5 and the Checker's part of Cancel and Clean Kill.
 
 ## Build and test (Linux)
 
@@ -41,6 +41,18 @@ read-only to `/tmp/sharunner/tests/` at startup. A submission names its problem 
 
 Shutdown waits until `active_cmp == 0` before `STOPPED`.
 
+## Signals and Cancel
+
+- `SIGUSR1`: the handler sets a flag and posts the semaphore; the dispatcher takes the counts and the
+  GUI receives `QUEUE_STATUS|pending|active`.
+- `SIGINT`: same path, then no new tests or comparisons, wait for `active_cmp == 0`, `STOPPED`, exit.
+  Comparison children ignore `SIGINT`, so a Ctrl+C to the process group cannot turn one into a false IE.
+- `CANCEL|id|request` on stdin: no further `RUN` or `VERDICT` for the id, then
+  `CANCEL_ACK|id|request|STOPPED` once no comparison holds it.
+
+`fixtures/proctree <processes> <depth> [ignore-term]` builds a controlled process tree for the Cancel
+checks; without arguments it reads the same words from stdin.
+
 ## Not built yet
 
-`SIGUSR1` and `SIGINT` handling, `CANCEL`, the FIFO/LRU cache experiment and the Qt panel.
+The FIFO/LRU cache experiment and the Qt panel.

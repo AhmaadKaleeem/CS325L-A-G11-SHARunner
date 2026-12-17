@@ -8,6 +8,7 @@ import json
 import os
 import select
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -56,7 +57,7 @@ class Checker:
             if not path.exists():
                 os.mkfifo(path, 0o600)
             self.fifo[name] = os.open(path, os.O_RDWR | os.O_NONBLOCK)
-        self.proc = subprocess.Popen([CHECKER, SESSION, str(problems), compare],
+        self.proc = subprocess.Popen([CHECKER, SESSION, str(problems), compare], start_new_session=True,
                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE)
         self.run = Lines(self.fifo["checker_to_runner"])
         self.contest = Lines(self.fifo["checker_to_contest"])
@@ -69,9 +70,11 @@ class Checker:
         self.proc.stdin.write((line + "\n").encode())
         self.proc.stdin.flush()
 
-    def stop(self):
-        """Close stdin; returns the exit status and the GUI lines still to come."""
-        self.proc.stdin.close()
+    def stop(self, close=True):
+        """Close stdin (unless a signal is stopping it); returns the exit status and the GUI
+        lines still to come."""
+        if close:
+            self.proc.stdin.close()
         rest = []
         while (line := self.gui.next()) is not None:
             rest.append(line)
@@ -238,6 +241,77 @@ def shutdown_waits(problems, work):
     check("drain", (status, lines), (0, [f"RELEASE|{sid}", f"STOPPED|{SESSION}"]))
 
 
+def signals_and_cancel(problems, work):
+    """CT-14, CT-05 (Checker side) and Ctrl+C."""
+    slow = work / "compare-slow"  # written by shutdown_waits
+    cases = {case["id"]: case for case in json.loads(CASES.read_text())["cases"]}
+    req = "d" * 32
+
+    def comparing(c, sid):
+        submission(sid, "strict")
+        c.runner(compiled(sid))
+        c.run.next()
+        c.runner(result(sid, 1, "EXIT:0", b"1\n"))
+        time.sleep(0.3)  # the comparator is now running
+
+    def ack(sid):
+        return f"CANCEL_ACK|{sid}|{req}|STOPPED"
+
+    c = Checker(problems, str(slow))
+    c.gui.next()
+    c.proc.send_signal(signal.SIGUSR1)
+    check("idle status", c.gui.next(), "QUEUE_STATUS|0|0")
+
+    sid = "e1" * 16
+    comparing(c, sid)
+    started = time.monotonic()
+    c.gui_command(f"CANCEL|{sid}|{req}")
+    c.gui_command(f"CANCEL|{sid}|{req}")
+    check("cancel waits for the comparator", c.gui.next(), ack(sid))
+    check("cancel ack delayed", time.monotonic() - started > 0.4, True)
+    check("cancelled: no verdict", c.contest.next(0.3), None)
+
+    early = "e2" * 16
+    submission(early, "strict")
+    c.gui_command(f"CANCEL|{early}|{req}")
+    check("cancel before compile", c.gui.next(), ack(early))
+    c.runner(compiled(early))
+    check("cancelled: no RUN", c.run.next(0.3), None)
+
+    late = "e3" * 16
+    submission(late, "strict")
+    c.runner(compiled(late))
+    c.run.next()
+    c.gui_command(f"CANCEL|{late}|{req}")
+    check("cancel while executing", c.gui.next(), ack(late))
+    c.runner(result(late, 1, "EXIT:0", b"1\n"))
+    check("late result: no verdict", c.contest.next(0.3), None)
+
+    # CT-14 then Ctrl+C: the whole process group gets SIGINT, the comparison still completes
+    sid = "e4" * 16
+    comparing(c, sid)
+    c.proc.send_signal(signal.SIGUSR1)
+    check("CT-14 status", c.gui.next() + "\n", cases["CT-14"]["expected"][0]["value"])
+    os.killpg(c.proc.pid, signal.SIGINT)
+    time.sleep(0.1)
+    c.proc.send_signal(signal.SIGUSR1)
+    check("status while draining", c.gui.next(), "QUEUE_STATUS|0|1")
+    check("comparison survives Ctrl+C", c.contest.next(), f"VERDICT|{sid}|AC|1/1")
+    status, lines = c.stop(close=False)
+    check("SIGINT drain", (status, lines), (0, [f"RELEASE|{sid}", f"STOPPED|{SESSION}"]))
+
+    c = Checker(problems, str(slow))
+    c.gui.next()
+    sid = "e5" * 16
+    comparing(c, sid)
+    c.proc.send_signal(signal.SIGINT)
+    time.sleep(0.1)
+    c.gui_command(f"CANCEL|{sid}|{req}")
+    status, lines = c.stop(close=False)
+    check("cancel during drain", (status, lines), (0, [ack(sid), f"STOPPED|{SESSION}"]))
+    check("no verdict after cancel", c.proc.returncode, 0)
+
+
 def bad_problems(work):
     for name, files in [("gap", ["1.in", "1.out", "3.in", "3.out"]), ("no-out", ["1.in"]),
                         ("empty", []), ("lost-input", ["1.in", "1.out", "2.out"]),
@@ -268,6 +342,7 @@ def main():
             shutil.rmtree(ROOT / "run")
             broken_comparators(problems, work)  # also a second start over published files
             shutdown_waits(problems, work)
+            signals_and_cancel(problems, work)
             bad_problems(work)
     finally:
         shutil.rmtree(ROOT)
