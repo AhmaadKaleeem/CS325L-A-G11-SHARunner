@@ -74,7 +74,7 @@ static void test_transfer(void) {
     frame[sizeof frame - 1] = '\n';
     ipc_writer_init(&w, fd, ipc_write, ipc_now_ms);
     for (i = 0; i < 4096; i++) {
-        char num[8];
+        char num[12]; /* any int, so optimised builds stay warning-free */
         snprintf(num, sizeof num, "%06d", i);
         memcpy(frame, num, 6);
         CHECK(ipc_writer_push(&w, frame, sizeof frame, 5000) == IPC_OK);
