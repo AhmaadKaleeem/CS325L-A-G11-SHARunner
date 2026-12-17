@@ -74,10 +74,9 @@ static int run_compare(const engine_job *job) {
 }
 
 /* Lock held. */
-static void finish_compare(engine_job *job, int verdict) {
+static void finish_compare(const engine_job *job, int verdict) {
     engine_compare_done(results, job->id, verdict);
     active_cmp--;
-    free(job);
     wake_io();
 }
 
@@ -86,6 +85,7 @@ static void *comparator(void *arg) {
     pthread_mutex_lock(&lock);
     finish_compare(arg, verdict);
     pthread_mutex_unlock(&lock); /* nothing shared is touched after this */
+    free(arg);
     return 0;
 }
 
@@ -95,25 +95,25 @@ static void *dispatcher(void *unused) {
     pthread_attr_init(&detached);
     pthread_attr_setdetachstate(&detached, PTHREAD_CREATE_DETACHED);
     for (;;) {
+        static engine_job next; /* taken here first, so a failed copy still gets a verdict */
         engine_job *job;
         pthread_t thread;
         int got;
         while (sem_wait(&pending_tests) != 0 && errno == EINTR) {}
-        job = malloc(sizeof *job);
         pthread_mutex_lock(&lock);
         if (stopping) {
             pthread_mutex_unlock(&lock);
-            free(job);
             break;
         }
-        got = job && engine_next_job(results, job);
+        got = engine_next_job(results, &next);
         if (got) active_cmp++; /* before the thread exists, so shutdown cannot miss it */
         pthread_mutex_unlock(&lock);
-        if (!got) {
-            free(job);
-        } else if (pthread_create(&thread, &detached, comparator, job) != 0) {
+        if (!got) continue;
+        job = malloc(sizeof *job);
+        if (job) *job = next;
+        if (!job || pthread_create(&thread, &detached, comparator, job) != 0) {
             pthread_mutex_lock(&lock);
-            finish_compare(job, IPC_IE);
+            finish_compare(job ? job : &next, IPC_IE);
             pthread_mutex_unlock(&lock);
         }
     }
