@@ -24,7 +24,7 @@ Verified on 17 December 2026 with WSL2 Linux 6.18.33, GCC 15.2 and CMake 4.2. Al
 | AT-02, Runner | A compiled C++ infinite loop with a 1 s limit returned TLE in 1,001.1–1,001.8 ms across five runs. The Runner reaped the child before sending each reply. The same test took 2,047.8 ms before the wall-clock fix. |
 | AT-02 resistant variant | A sleeping child ignored SIGTERM. The Runner sent SIGKILL after the 500 ms grace and reported TLE at 1,502.2 ms. The child was reaped. |
 
-For a local session, start `sharunner-runner [session-root]` after the session owner creates the three Runner FIFOs. The default root is `/tmp/sharunner`. Stage source under `stage/<id>/` and input under `tests/` inside that root. The executable uses the proposed wire formats. It processes one request at a time, allows 1 s for each FIFO reply, and caps captured stdout at 8 MiB per child. An oversized capture reports IE and discards the partial output. An infrastructure failure of the compile step sends `COMPILED|id|IE|-` and the service keeps running.
+For a local session, start `sharunner-runner [session-root]` after the session owner creates the three Runner FIFOs. The default root is `/tmp/sharunner`. Stage source under `stage/<id>/` and input under `tests/` inside that root. The executable uses the proposed wire formats. It runs up to two jobs, allows 1 s for each FIFO reply, and caps captured stdout at 8 MiB per child. An oversized capture reports IE and discards the partial output. An infrastructure failure of the compile step sends `COMPILED|id|IE|-` and the service keeps running.
 
 The live tests cover the Runner side of the contracts. Checker verdicts, scoring, GUI supervision, process-group cancellation and coordinated shutdown require later phases. DEC-07, DEC-08, DEC-10 and DEC-15 remain proposed.
 
@@ -38,7 +38,7 @@ Run `ctest --test-dir build-m2 -R '^(signals|runner_ipc)$' -V` in WSL Ubuntu. Bo
 | CT-10, Runner SIGINT | The live Runner inherited blocked SIGINT and SIGCHLD. It unblocked both. SIGINT during a TERM-resistant run reaped the child and stopped Runner in 516.6–518.3 ms. Runner did not dispatch the queued test. The three session FIFOs remained. |
 | AT-02 regression | The live Runner returned TLE in 1,001.8–1,002.1 ms across five runs and reaped the child before replying. |
 
-These tests cover the Runner side of CT-10 and child reaping for CT-13. The GUI shutdown handshake and concurrent Runner slots still require later phases. Instructor approval for `wait4(-1, ..., WNOHANG)` remains pending under ADR-002.
+These tests cover the Runner side of CT-10 and child reaping for CT-13. The GUI shutdown handshake remains pending. Instructor approval for `wait4(-1, ..., WNOHANG)` remains pending under ADR-002.
 
 ## Runner thread evidence (G11-A-M4)
 
@@ -66,6 +66,19 @@ Verified in WSL Ubuntu on 17 December 2026. All five CTest suites passed.
 | Early MLE | A program that held 100 MiB with a 50 MiB limit was stopped and reported MLE in 64–163 ms. |
 
 See [process management](process-management.md) for the remaining limits.
+
+## Runner slot evidence (G11-A-M5)
+
+Run `ctest --test-dir build-m2 -R '^runner_slots$' -V` in WSL Ubuntu. The test uses the built Runner and real FIFOs. A gate holds each program until the test releases it.
+
+| Check | Observed result |
+|---|---|
+| Ten queued executions | Five pairs overlapped. Each pair held both slots while the next queued job waited. Each job returned a unique result. One program crashed and the queue still finished. |
+| Cancel and recovery | A queued cancellation never launched. An active cancellation held its slot through TERM grace and cleanup of an escaped descendant. The other job stayed alive. A waiting job reclaimed the freed slot. |
+| Shutdown with both slots active | SIGINT reaped both active jobs, joined the workers and left the session FIFOs for their owner. |
+| Execution-helper crash | Killing one helper stopped admission before the third job launched. Runner exited with an infrastructure error after both active trees were gone, including the escaped descendant. |
+
+This is Runner evidence for CT-13. Integrated Checker and GUI behavior requires their real services.
 
 ## Contract cases
 
@@ -116,7 +129,7 @@ Additional process evidence covers C and Python paths, pressure on both slots, h
 
 | Owner and ID | Inputs | Outputs |
 |---|---|---|
-| Ahmad EXP-01 | FCFS vs RR over the two execution slots, 10–200 jobs, 10/50/100 ms quantum | Mean wait and turnaround in ms |
+| Ahmad [EXP-01](../experiments/exp01/README.md) | FCFS vs RR over the two execution slots, 10–200 jobs, 10/50/100 ms quantum | Mean wait and turnaround in ms |
 | Haris EXP-02 | FIFO vs LRU test-data cache, 2–32 entries and different expected-output access patterns | Hit ratio and misses (the page-fault analogue) |
 | Sherbaz EXP-03 | Priority+Aging vs SJF, steady versus closing burst, estimated size = test count × time limit | Mean and max queue wait |
 | Group EXP-04 | 1–64 spawned processes, depth 1–8, including controlled TERM-resistant programs | Cleanup latency and percent of runs with zero remaining members, plus actual reap count |

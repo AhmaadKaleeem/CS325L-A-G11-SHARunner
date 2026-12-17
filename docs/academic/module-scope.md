@@ -201,7 +201,9 @@ See [optional research](../research/README.md).
 |---|---|---|
 | G0 | Runner baseline and proposed contracts available. Team approval pending. | partial |
 | R1 to R4 | Runner implementation verified in WSL. Shared integration and rubric approvals pending. | Runner demo ready |
-| R5 to R7 | Implementation pending. | no |
+| R5 | Two Runner slots verified over real FIFOs in WSL. Integrated CT-13 pending. | Runner demo ready |
+| R6 | Live experiment and graphs for review under DEC-09. | review pending |
+| R7 | Implementation pending. | no |
 | X1 | Implementation pending. | no |
 | G1, G2, G3 | Direct-child shutdown and Runner FIFO tests available. Group acceptance pending. | partial |
 | RS | not started | no |

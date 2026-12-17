@@ -11,8 +11,8 @@ Requirement IDs identify academic coverage. See the linked test or experiment fo
 | G11-A-M2 | §3 p. 2. stdin/stdout pipes and poll on incoming FIFOs | Ahmad | [Protocol](../ipc-protocol.md), [verified Runner IPC tests](../testing.md#runner-ipc-evidence-g11-a-m2), CT-01–CT-04 |
 | G11-A-M3 | §3 p. 2. SIGCHLD SA_NOCLDSTOP, self-pipe and SIGINT stop | Ahmad | [Runner signal evidence](../testing.md#runner-signal-evidence-g11-a-m3), CT-10, CT-13, ADR-002 |
 | G11-A-M4 | §3 p. 2. Dispatcher and monitor, 256 KiB stack, /proc every 50 ms, wall deadline | Ahmad | [Runner thread evidence](../testing.md#runner-thread-evidence-g11-a-m4), AT-02 |
-| G11-A-M5 | §3 p. 2. Two run slots and queue/active mutex | Ahmad | [Process management](../process-management.md), CT-13 |
-| G11-A-M6 | §3 p. 2. FCFS versus RR, workload and queue metrics | Ahmad | EXP-01, DEC-09 |
+| G11-A-M5 | §3 p. 2. Two run slots and queue/active mutex | Ahmad | [Runner slot evidence](../testing.md#runner-slot-evidence-g11-a-m5), CT-13 |
+| G11-A-M6 | §3 p. 2. FCFS versus RR, workload and queue metrics | Ahmad | [EXP-01 live experiment](../../experiments/exp01/README.md), DEC-09 review pending |
 | G11-A-M7 | §3 p. 2. Run Code panel, editor and metrics | Ahmad with Sherbaz | AT-01, AT-02 |
 | G11-H-M1 | §3 p. 2. Per-test sha-compare fork/execl/waitpid, report pipe | Haris | [Architecture](../architecture.md), CT-03, CT-14, AT-04 |
 | G11-H-M2 | §3 p. 2. RUN/RES and VERDICT directions | Haris | [Protocol](../ipc-protocol.md), CT-01–CT-04 |
