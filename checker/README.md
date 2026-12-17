@@ -24,7 +24,9 @@ The GUI creates `/tmp/sharunner/` and its FIFOs first. Commands arrive on stdin,
 stdout, diagnostics on stderr. Closing stdin stops the service after running comparisons end.
 
 A problem is `<problems-dir>/<key>/` with `1.in`, `1.out`, `2.in`, ... and an optional `mode` file:
-`trim` (default, ignores trailing spaces and trailing blank lines) or `exact`. Problems are copied
+`trim` (default, ignores trailing spaces and trailing blank lines) or `exact`. The folder may hold
+nothing else (hidden files aside). Only the first 16 MiB of a program's output is compared; longer
+output is never accepted. Problems are copied
 read-only to `/tmp/sharunner/tests/` at startup. A submission names its problem in
 `/tmp/sharunner/stage/<id>/manifest`.
 

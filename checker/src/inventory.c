@@ -65,7 +65,7 @@ static int publish_one(const char *dir, const char *key, engine_problem *p) {
     char from[PATH_LEN], to[PATH_LEN], mode[16];
     struct dirent *d;
     struct stat st;
-    uint32_t inputs = 0, i;
+    uint32_t inputs = 0, files_seen = 0, i;
     DIR *files;
 
     memset(p, 0, sizeof *p);
@@ -83,10 +83,13 @@ static int publish_one(const char *dir, const char *key, engine_problem *p) {
     if (!(files = opendir(from))) return -1;
     while ((d = readdir(files))) {
         size_t n = strlen(d->d_name);
+        if (d->d_name[0] == '.' || strcmp(d->d_name, "mode") == 0) continue;
+        files_seen++;
         if (n > 3 && strcmp(d->d_name + n - 3, ".in") == 0) inputs++;
     }
     closedir(files);
-    if (inputs == 0) return -1;
+    /* anything but the pairs 1..inputs would mean a test is silently dropped */
+    if (inputs == 0 || files_seen != 2 * inputs) return -1;
 
     snprintf(to, sizeof to, SHARUNNER_ROOT "/tests/%s", key);
     if (mkdir(to, 0700) != 0 && errno != EEXIST) return -1;

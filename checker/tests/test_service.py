@@ -240,7 +240,8 @@ def shutdown_waits(problems, work):
 
 def bad_problems(work):
     for name, files in [("gap", ["1.in", "1.out", "3.in", "3.out"]), ("no-out", ["1.in"]),
-                        ("empty", [])]:
+                        ("empty", []), ("lost-input", ["1.in", "1.out", "2.out"]),
+                        ("misnamed", ["1.in", "1.out", "2.In", "2.out"])]:
         directory = work / f"bad-{name}"
         (directory / "p").mkdir(parents=True)
         for f in files:
