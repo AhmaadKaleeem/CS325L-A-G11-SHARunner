@@ -23,4 +23,11 @@ if(BUILD_TESTING)
     target_compile_definitions(test_${name} PRIVATE _GNU_SOURCE)
     add_test(NAME ${name} COMMAND test_${name})
   endforeach()
+
+  find_package(Python3 REQUIRED COMPONENTS Interpreter)
+  add_executable(contract_observe tests/contract_observe.c)
+  target_link_libraries(contract_observe PRIVATE sharunner_ipc)
+  add_test(NAME contract
+    COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/tests/contract_adapter.py
+            $<TARGET_FILE:contract_observe>)
 endif()
