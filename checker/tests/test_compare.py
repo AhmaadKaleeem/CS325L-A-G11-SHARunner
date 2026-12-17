@@ -28,8 +28,8 @@ def main():
     binary = sys.argv[1]
     failures = 0
 
-    def run(*args):
-        return subprocess.run([binary, *args], capture_output=True, text=True, timeout=5)
+    def run(*args, timeout=5):
+        return subprocess.run([binary, *args], capture_output=True, text=True, timeout=timeout)
 
     with tempfile.TemporaryDirectory() as tmp:
         exp, out = Path(tmp, "exp"), Path(tmp, "out")
@@ -45,9 +45,9 @@ def main():
         exp.write_bytes(b"1\n")
         out.write_bytes(b"")
         os.truncate(out, 700 << 20)
-        check_huge = [run(str(exp), str(out), "trim")]
+        check_huge = [run(str(exp), str(out), "trim", timeout=60)]
         out.write_bytes(b"1\n" + b"\n" * (20 << 20))
-        check_huge.append(run(str(exp), str(out), "trim"))
+        check_huge.append(run(str(exp), str(out), "trim", timeout=60))  # 16M lines under TSan
         for got, report in zip(check_huge, ("WA line=1\n", "WA line=")):
             if got.returncode != 0 or not got.stdout.startswith(report):
                 print("FAIL huge ->", got.returncode, got.stdout)
