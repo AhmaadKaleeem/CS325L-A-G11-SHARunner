@@ -5,7 +5,7 @@
 | FIFO | Producer → Consumer | Frames |
 |---|---|---|
 | `contest_to_runner.fifo` | Contest → Runner | `SUB\|id\|lang\|src_path\|tl_ms\|ml_kb` |
-| `runner_to_checker.fifo` | Runner → Checker | `COMPILED\|id\|OK/CE\|bin_path`, `RES\|id\|test\|exit\|ms\|kb\|out_path` |
+| `runner_to_checker.fifo` | Runner → Checker | `COMPILED\|id\|OK/CE/IE\|bin_path`, `RES\|id\|test\|exit\|ms\|kb\|out_path` |
 | `checker_to_runner.fifo` | Checker → Runner | `RUN\|id\|test\|in_path` |
 | `checker_to_contest.fifo` | Checker → Contest | `VERDICT\|id\|AC/WA/TLE/MLE/RE/CE/IE\|passed/total` |
 

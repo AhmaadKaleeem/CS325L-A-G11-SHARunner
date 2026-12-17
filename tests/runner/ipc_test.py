@@ -17,6 +17,58 @@ def child_pids(runner_pid):
     return {pid for task in tasks.iterdir() for pid in (task / 'children').read_text().split()}
 
 
+def events(runner, count):
+    lines = []
+    deadline = monotonic() + 3
+    while len(lines) < count:
+        assert select.select([runner.stdout], [], [], max(0, deadline - monotonic()))[0], 'no GUI event'
+        lines.extend(os.read(runner.stdout.fileno(), 4096).decode().splitlines())
+    return [line.split('|') for line in lines]
+
+
+def check_cancel(contest, checker, receive, replies, runner, root, tests, input_file):
+    """CANCEL on stdin: a running test is killed with its descendants. No RES follows."""
+    cancel_id, request = 'e' * 32, 'f' * 32
+    source = root / 'stage' / cancel_id / 'hold.py'
+    source.parent.mkdir()
+    source.write_text('import os, signal, subprocess, sys, time\n'
+                      'signal.signal(signal.SIGTERM, signal.SIG_IGN)\n'
+                      'child = subprocess.Popen([sys.executable, "-c", "import os, signal, time\\n"\n'
+                      '    "os.setsid()\\nsignal.signal(signal.SIGTERM, signal.SIG_IGN)\\ntime.sleep(30)"])\n'
+                      'open("started", "w").write(str(child.pid))\n'
+                      'time.sleep(30)\n')
+    os.write(contest, f'SUB|{cancel_id}|python|{source}|20000|262144\n'.encode())
+    frame = receive()
+    assert frame[:3] == ['COMPILED', cancel_id, 'OK'], frame
+    workspace = Path(frame[3]).parent
+    os.write(checker, f'RUN|{cancel_id}|1|{input_file}\n'.encode())
+    deadline = monotonic() + 3
+    while not (workspace / 'started').exists() or not (workspace / 'started').read_text():
+        assert monotonic() < deadline, 'Cancel test program did not start'
+        select.select([], [], [], 0.01)
+    escaped = int((workspace / 'started').read_text())
+    started = monotonic()
+    runner.stdin.write(f'CANCEL|{cancel_id}|{request}\nCANCEL|{cancel_id}|{request}\n'.encode())
+    runner.stdin.flush()
+    phase = events(runner, 2)
+    elapsed_ms = (monotonic() - started) * 1000
+    assert phase[0] == ['CLEANUP', cancel_id, '1', 'TERMINATING', '0', '0'], phase
+    assert phase[1][:4] == ['CLEANUP', cancel_id, '1', 'CLEANED'] and phase[1][5] == '0', phase
+    assert int(phase[1][4]) >= 2, phase  # the program and the session escapee
+    assert not Path(f'/proc/{escaped}').exists() or (
+        Path(f'/proc/{escaped}/stat').read_text().rsplit(')', 1)[1].split()[0] == 'Z')
+    assert not child_pids(runner.pid), 'Cancel left a child process'
+    assert not select.select([replies], [], [], 0.3)[0], 'A cancelled run must not produce RES'
+    assert not select.select([runner.stdout], [], [], 0.1)[0], 'Repeated cancel must be silent'
+    # Queued work of a cancelled submission is dropped. An unknown ID gets an ack.
+    os.write(checker, f'RUN|{cancel_id}|2|{input_file}\n'.encode())
+    runner.stdin.write(f'CANCEL|{"9" * 32}|{request}\n'.encode())
+    runner.stdin.flush()
+    assert events(runner, 1) == [['CANCEL_ACK', '9' * 32, request, 'UNKNOWN']]
+    assert not select.select([replies], [], [], 0.2)[0]
+    print(f'G1: cancel killed a TERM-resistant group and a setsid descendant in {elapsed_ms:.1f} ms')
+
+
 def run_case(binary, root):
     names = ('contest_to_runner', 'checker_to_runner', 'runner_to_checker')
     fifo = [root / (name + '.fifo') for name in names]
@@ -50,7 +102,8 @@ def run_case(binary, root):
         return line.decode().split('|')
 
     try:
-        with subprocess.Popen([binary, str(root)], preexec_fn=block_dispatch_signals) as runner:
+        with subprocess.Popen([binary, str(root)], preexec_fn=block_dispatch_signals,
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE) as runner:
             try:
                 sub = f'SUB|{submission}|python|{source}|5000|262144\n'.encode()
                 overlong = sub.replace(b'|5000|', b'|' + b'0' * 4096 + b'5000|')
@@ -115,6 +168,7 @@ def run_case(binary, root):
                 assert receive()[:3] == ['COMPILED', loop_id, 'OK']
                 started = monotonic()
                 os.write(checker, f'RUN|{loop_id}|1|{input_file}\n'.encode())
+                assert receive() == ['LIMIT', loop_id, '1', 'TLE'], 'LIMIT must precede RES'
                 reply = receive()
                 elapsed_ms = (monotonic() - started) * 1000
                 assert reply[:4] == ['RES', loop_id, '1', 'TLE'], reply
@@ -139,6 +193,7 @@ def run_case(binary, root):
                 empty_input.touch()
                 sleeping_since = monotonic()
                 os.write(checker, f'RUN|{stop_id}|1|{empty_input}\n'.encode())
+                assert receive() == ['LIMIT', stop_id, '1', 'TLE'], 'LIMIT must precede RES'
                 reply = receive()
                 sleep_elapsed_ms = (monotonic() - sleeping_since) * 1000
                 assert reply[:4] == ['RES', stop_id, '1', 'TLE'], reply
@@ -146,6 +201,8 @@ def run_case(binary, root):
                 assert int(reply[4]) < 500, 'Sleeping case must exercise the wall limit'
                 assert not child_pids(runner.pid), 'Sleeping test left a child process'
                 print(f'M4: sleeping child hit the wall limit at {sleep_elapsed_ms:.1f} ms, {reply[4]} ms CPU')
+
+                check_cancel(contest, checker, receive, replies, runner, root, tests, input_file)
 
                 started = workspace / 'started'
                 started.unlink()

@@ -69,7 +69,7 @@ bool ResourceMonitor::start() {
     return started_;
 }
 
-void ResourceMonitor::watch(pid_t pid, Clock::time_point deadline) {
+void ResourceMonitor::watch(pid_t pid, Clock::time_point deadline, long limit_kb) {
     const auto path = "/proc/" + to_string(pid);
     lock_guard lock(mutex_);
     ++generation_;
@@ -77,6 +77,8 @@ void ResourceMonitor::watch(pid_t pid, Clock::time_point deadline) {
     process_exit_.reset(syscall(SYS_pidfd_open, pid, 0));
     deadline_ = deadline;
     peak_kb_ = 0;
+    limit_kb_ = limit_kb;
+    over_memory_ = false;
     expired_ = false;
     watching_ = true;
     drain();
@@ -106,6 +108,11 @@ bool ResourceMonitor::drain() {
 bool ResourceMonitor::expired() const {
     lock_guard lock(mutex_);
     return expired_;
+}
+
+bool ResourceMonitor::over_memory() const {
+    lock_guard lock(mutex_);
+    return over_memory_;
 }
 
 long ResourceMonitor::peak_kb() const {
@@ -160,7 +167,16 @@ void ResourceMonitor::monitor() {
                 lock.unlock();
                 const long rss_kb = process.get() >= 0 ? read_rss(process.get()) : 0;
                 lock.lock();
-                if (generation == generation_) peak_kb_ = max(peak_kb_, rss_kb);
+                if (generation == generation_) {
+                    peak_kb_ = max(peak_kb_, rss_kb);
+                    if (limit_kb_ > 0 && peak_kb_ > limit_kb_ && !over_memory_) {
+                        over_memory_ = true;
+                        const char byte = 1;
+                        ssize_t count;
+                        do count = write(write_end_.get(), &byte, 1);
+                        while (count < 0 && errno == EINTR);
+                    }
+                }
                 next_sample = now + kSampleInterval;
             }
         }

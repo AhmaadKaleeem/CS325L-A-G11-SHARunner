@@ -3,6 +3,7 @@
 #include "runner/resource_monitor.hpp"
 #include "runner/signals.hpp"
 
+#include <dirent.h>
 #include <fcntl.h>
 #include <poll.h>
 #include <sys/resource.h>
@@ -14,8 +15,12 @@
 #include <cerrno>
 #include <chrono>
 #include <csignal>
+#include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <limits>
+#include <mutex>
+#include <set>
 #include <string_view>
 
 using namespace std;
@@ -79,27 +84,97 @@ int open_stream(int dir, const string& path, int flags) {
     return fcntl(file.get(), F_DUPFD_CLOEXEC, 3);
 }
 
-// The program runs in its own process group, so its group ID is its PID.
-bool group_gone(pid_t group) {
-    return killpg(group, 0) < 0 && errno == ESRCH;
-}
+struct Proc {
+    pid_t pid;
+    pid_t ppid;
+    pid_t pgrp;
+    char state;
+};
 
-bool wait_group_gone(pid_t group) {
-    const auto stop = Clock::now() + kTerminationGrace;
-    while (!group_gone(group)) {
-        if (Clock::now() >= stop) return false;
-        usleep(5000);
+vector<Proc> list_processes() {
+    vector<Proc> processes;
+    DIR* proc = opendir("/proc");
+    if (!proc) return processes;
+    while (const dirent* entry = readdir(proc)) {
+        char* end = nullptr;
+        const long pid = strtol(entry->d_name, &end, 10);
+        if (*end != '\0' || pid <= 0) continue;
+        const string path = string("/proc/") + entry->d_name + "/stat";
+        FILE* file = fopen(path.c_str(), "re");
+        if (!file) continue;
+        char line[1024];
+        const bool read_line = fgets(line, sizeof line, file) != nullptr;
+        fclose(file);
+        // The command name can hold spaces and brackets, so parse after the last bracket.
+        const char* fields = read_line ? strrchr(line, ')') : nullptr;
+        Proc process{static_cast<pid_t>(pid), 0, 0, '?'};
+        if (fields && sscanf(fields + 1, " %c %d %d", &process.state, &process.ppid, &process.pgrp) == 3)
+            processes.push_back(process);
     }
-    return true;
+    closedir(proc);
+    return processes;
 }
 
-// SIGTERM, a grace period, then SIGKILL. Descendants that stay in the group do not survive.
-bool cleanup_group(pid_t group) {
-    if (group_gone(group)) return true;
-    killpg(group, SIGTERM);
-    if (wait_group_gone(group)) return true;
-    killpg(group, SIGKILL);
-    return wait_group_gone(group);
+// Direct children that are still running. Cleanup of one program must not touch the others.
+mutex live_mutex;
+set<pid_t> live_children;
+
+struct LiveChild {
+    explicit LiveChild(pid_t pid) : pid_(pid) {
+        lock_guard lock(live_mutex);
+        live_children.insert(pid_);
+    }
+    ~LiveChild() {
+        lock_guard lock(live_mutex);
+        live_children.erase(pid_);
+    }
+    pid_t pid_;
+};
+
+struct Cleanup {
+    bool clean = true;
+    int reaped = 0;     // adopted descendants reaped here
+    int remaining = 0;  // descendants still alive at the end
+};
+
+// Descendants of a program: members of its group, and orphans that the Runner adopted as a
+// subreaper. The second kind includes processes that left the group with setsid().
+// Zombie orphans are reaped here. Zombies of other parents leave with their parent.
+vector<pid_t> sweep(pid_t group, int& reaped) {
+    vector<pid_t> alive;
+    const pid_t self = getpid();
+    const auto processes = list_processes();
+    lock_guard lock(live_mutex);
+    for (const Proc& process : processes) {
+        if (process.pid == self || live_children.count(process.pid) ||
+            (process.pgrp != group && process.ppid != self)) continue;
+        if (process.state != 'Z') alive.push_back(process.pid);
+        else if (process.ppid == self && waitpid(process.pid, nullptr, WNOHANG) == process.pid) ++reaped;
+    }
+    return alive;
+}
+
+void signal_all(const vector<pid_t>& pids, int signal_number) {
+    for (const pid_t pid : pids) kill(pid, signal_number);
+}
+
+// SIGTERM, a grace period, then SIGKILL, until no descendant is alive.
+Cleanup cleanup_group(pid_t group) {
+    Cleanup cleanup;
+    auto alive = sweep(group, cleanup.reaped);
+    for (const int signal_number : {SIGTERM, SIGKILL}) {
+        if (alive.empty()) break;
+        signal_all(alive, signal_number);
+        const auto stop = Clock::now() + kTerminationGrace;
+        while (!alive.empty() && Clock::now() < stop) {
+            usleep(5000);
+            alive = sweep(group, cleanup.reaped);
+            if (signal_number == SIGKILL) signal_all(alive, SIGKILL);
+        }
+    }
+    cleanup.remaining = static_cast<int>(alive.size());
+    cleanup.clean = alive.empty();
+    return cleanup;
 }
 
 struct Child {
@@ -113,14 +188,23 @@ struct Child {
     bool timed_out = false;
     bool terminating = false;
     bool group_done = false;
-    bool group_clean = true;
+    Cleanup cleanup{};
+    int extra_reaped = 0;
+    bool cancel_seen = false;
+    bool memory_hit = false;
+    const bool* cancel = nullptr;
+    int control_fd = -1;
+    const RunSpec* spec = nullptr;
 
     bool collect(int options) {
         if (signals) {
             vector<ChildExit> exits;
             if (!signals->reap(exits, options == 0)) return false;
             for (const auto& exit : exits) {
-                if (exit.pid != pid) continue;
+                if (exit.pid != pid) {
+                    ++extra_reaped;
+                    continue;
+                }
                 status = exit.status;
                 usage = exit.usage;
                 reaped = true;
@@ -138,11 +222,25 @@ struct Child {
         if (reaped) return true;
         const auto now = Clock::now();
         const bool stopping = signals && signals->stopping();
+        const bool cancelled = !terminating && cancel && *cancel;
         const bool expired = !terminating && monitor && monitor->expired();
-        if (now < deadline && !expired && (!stopping || terminating)) return true;
+        const bool over_memory = !terminating && monitor && monitor->over_memory();
+        if (now < deadline && !expired && !over_memory && !cancelled && (!stopping || terminating))
+            return true;
 
         if (killpg(pid, terminating ? SIGKILL : SIGTERM) < 0 && errno != ESRCH) return false;
-        if (!terminating) timed_out = !stopping;
+        if (!terminating && !stopping) {
+            if (cancelled) {
+                cancel_seen = true;
+                if (spec->on_cleanup) spec->on_cleanup("TERMINATING", 0, 0);
+            } else if (over_memory) {
+                memory_hit = true;
+                if (spec->on_limit) spec->on_limit("MLE");
+            } else {
+                timed_out = true;
+                if (spec->on_limit) spec->on_limit("TLE");
+            }
+        }
         deadline = terminating ? Clock::time_point::max() : now + kTerminationGrace;
         terminating = true;
         return true;
@@ -165,7 +263,11 @@ bool transfer(Child& child, int input, int output, Fd& to_child, Fd& from_child)
         if (!child.reaped && !child.collect(WNOHANG)) return false;
         if (child.reaped && !child.group_done) {
             child.group_done = true;
-            child.group_clean = cleanup_group(child.pid);
+            child.cleanup = cleanup_group(child.pid);
+            child.cleanup.reaped += 1 + child.extra_reaped;
+            if (child.cancel_seen && child.spec->on_cleanup)
+                child.spec->on_cleanup(child.cleanup.clean ? "CLEANED" : "FAILED", child.cleanup.reaped,
+                                       child.cleanup.remaining);
         }
         // A descendant can hold stdout open. Drain buffered bytes after the direct child exits.
         if (child.reaped) to_child.reset();
@@ -174,14 +276,19 @@ bool transfer(Child& child, int input, int output, Fd& to_child, Fd& from_child)
         if (!child.check_deadline()) return false;
         const int wake_fd = !child.reaped && child.signals ? child.signals->fd() : -1;
         const int monitor_fd = !child.reaped && child.monitor ? child.monitor->fd() : -1;
+        const int control_fd = child.reaped ? -1 : child.control_fd;
         pollfd pipes[]{{from_child.get(), POLLIN, 0}, {to_child.get(), POLLOUT, 0},
-                       {wake_fd, POLLIN, 0}, {monitor_fd, POLLIN, 0}};
-        const int ready = poll(pipes, 4, child.poll_timeout_ms());
+                       {wake_fd, POLLIN, 0}, {monitor_fd, POLLIN, 0}, {control_fd, POLLIN, 0}};
+        const int ready = poll(pipes, 5, child.poll_timeout_ms());
         if (ready < 0 && errno == EINTR) continue;
         if (ready < 0 || (pipes[0].revents & (POLLERR | POLLNVAL)) ||
             (pipes[1].revents & (POLLERR | POLLHUP | POLLNVAL)) ||
             ((pipes[2].revents | pipes[3].revents) & (POLLERR | POLLHUP | POLLNVAL))) return false;
         if ((pipes[3].revents & POLLIN) && !child.monitor->drain()) return false;
+        // A closed control channel only ends control. The program keeps running.
+        if ((pipes[4].revents & (POLLIN | POLLHUP | POLLERR | POLLNVAL)) &&
+            (!child.spec->on_control || !child.spec->on_control()))
+            child.control_fd = -1;
         if (ready == 0 && child.reaped) return true;
 
         if (pipes[0].revents & (POLLIN | POLLHUP)) {
@@ -328,13 +435,17 @@ RunResult execute(const RunSpec& spec, RunnerSignals* signals, ResourceMonitor* 
     }
 
     if (pid < 0) return failed;
+    const LiveChild live_child(pid);
     // Keep the stdin read end until transfer ends, so writes cannot raise SIGPIPE.
     child_output.reset();
     error_write.reset();
     setpgid(pid, pid);  // Also done in the child. Whichever runs first wins, so the group exists.
-    if (monitor) monitor->watch(pid, deadline);
+    if (monitor) monitor->watch(pid, deadline, spec.ml_kb);
     const auto fallback = monitor && spec.enforce_wall_limit ? deadline + kMonitorDeadlineFallback : deadline;
     Child child{pid, fallback, signals, monitor};
+    child.cancel = spec.cancel;
+    child.control_fd = spec.control_fd;
+    child.spec = &spec;
     const bool transferred = transfer(child, input, output, to_child, from_child);
     const long sampled_peak_kb = monitor ? monitor->peak_kb() : 0;
     const bool monitor_expired = monitor && monitor->expired();
@@ -355,12 +466,12 @@ RunResult execute(const RunSpec& spec, RunnerSignals* signals, ResourceMonitor* 
     long long cpu_us = (usage.ru_utime.tv_sec + usage.ru_stime.tv_sec) * 1000000LL +
                        usage.ru_utime.tv_usec + usage.ru_stime.tv_usec;
     RunResult result{"", static_cast<long>(cpu_us / 1000), max(usage.ru_maxrss, sampled_peak_kb),
-                     child.group_clean};
+                     child.cleanup.clean, child.cancel_seen, child.cleanup.reaped, child.cleanup.remaining};
     const bool cpu_limit_signal = WIFSIGNALED(status) && WTERMSIG(status) == SIGXCPU &&
                                   result.cpu_ms + kCpuTickToleranceMs >= spec.tl_ms;
     if (child.timed_out || monitor_expired || cpu_limit_signal || result.cpu_ms > spec.tl_ms)
         result.exit = "TLE";
-    else if (result.peak_kb > spec.ml_kb)
+    else if (child.memory_hit || result.peak_kb > spec.ml_kb)
         result.exit = "MLE";
     else if (WIFSIGNALED(status))
         result.exit = "SIG:" + to_string(WTERMSIG(status));

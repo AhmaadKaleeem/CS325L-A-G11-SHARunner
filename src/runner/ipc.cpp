@@ -8,6 +8,7 @@
 #include <linux/openat2.h>
 #include <poll.h>
 #include <pthread.h>
+#include <sys/prctl.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
 #include <unistd.h>
@@ -17,7 +18,9 @@
 #include <charconv>
 #include <chrono>
 #include <cstdio>
+#include <functional>
 #include <map>
+#include <set>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -114,6 +117,18 @@ bool send_frame(int fd, const string& frame, const RunnerSignals& signals) {
     return true;
 }
 
+// One write, no waiting and no reaping. For use while a program runs.
+void try_send(int fd, const string& frame) {
+    const long limit = frame_limit(fd);
+    if (limit > 0 && frame.size() < static_cast<size_t>(limit)) (void)!write(fd, frame.data(), frame.size());
+}
+
+// Report to the GUI on stdout. Drop the event if the GUI does not read.
+void emit_event(const string& frame) {
+    pollfd out{STDOUT_FILENO, POLLOUT, 0};
+    if (poll(&out, 1, 0) == 1 && (out.revents & POLLOUT)) try_send(STDOUT_FILENO, frame);
+}
+
 vector<string> fields(const string& frame) {
     vector<string> result;
     size_t start = 0;
@@ -159,9 +174,8 @@ public:
         if (!regular(source.get())) return true;
         Prepared program = prepare(id, lang, source.get(), root_, &signals_, &monitor_);
         if (stopping()) return true;
-        if (program.internal_error) return false;
         const string bin = program.ok ? program.argv.back() : "-";
-        const string status = program.ok ? "OK" : "CE";
+        const string status = program.ok ? "OK" : program.internal_error ? "IE" : "CE";
         submissions_.emplace(id, Submission{move(message), move(program), tl_ms, ml_kb, {}});
         return send_frame(replies_, "COMPILED|" + id + "|" + status + "|" + bin + "\n", signals_);
     }
@@ -172,7 +186,7 @@ public:
             !positive(message[2], ordinal) || !under(message[3], root_ + "/tests/")) return true;
         const string& id = message[1];
         const auto found = submissions_.find(id);
-        if (found == submissions_.end() || !found->second.program.ok) return true;
+        if (found == submissions_.end() || !found->second.program.ok || cancelled_.count(id)) return true;
         Submission& sub = found->second;
         const auto [test, inserted] = sub.tests.emplace(ordinal, message[3]);
         if (!inserted) return test->second == message[3];
@@ -189,18 +203,57 @@ public:
                 spec.input_fd = input.get();
                 spec.output_fd = output.get();
                 spec.enforce_wall_limit = true;
+                spec.cancel = &cancel_;
+                spec.control_fd = control_active_ ? STDIN_FILENO : -1;
+                spec.on_control = poll_control_;
+                spec.on_limit = [&](const char* verdict) {
+                    try_send(replies_, "LIMIT|" + id + "|" + message[2] + "|" + verdict + "\n");
+                };
+                spec.on_cleanup = [&](const char* phase, int reaped, int remaining) {
+                    emit_event("CLEANUP|" + id + "|" + message[2] + "|" + phase + "|" + to_string(reaped) +
+                               "|" + to_string(remaining) + "\n");
+                };
+                running_ = id;
+                cancel_ = false;
                 result = execute(spec, &signals_, &monitor_);
+                running_.clear();
+                cancel_ = false;
                 if (!result.group_clean) result.exit = "IE";  // cleanup failed: no verdict from this run
                 Fd published(open_beneath(directory_, relative(path), O_PATH));
                 if (!same_file(output.get(), published.get())) result.exit = "IE";
                 if (output.reset() != 0) result.exit = "IE";
-                if (result.exit == "IE") unlinkat(workspace.get(), name.c_str(), 0);
+                if (result.exit == "IE" || result.cancelled) unlinkat(workspace.get(), name.c_str(), 0);
+                if (result.cancelled) return true;  // a cancelled run never reaches comparison
             }
         }
         if (result.exit == "IE") path = "-";
         return send_frame(replies_, "RES|" + id + "|" + message[2] + "|" + result.exit + "|" +
                           to_string(result.cpu_ms) + "|" + to_string(result.peak_kb) + "|" + path + "\n", signals_);
     }
+
+    // GUI control commands from stdin. CANCEL|id|request is the only command.
+    bool control(const vector<string>& message) {
+        if (message.size() != 3 || message[0] != "CANCEL" || !valid_id(message[1]) || !valid_id(message[2]))
+            return true;
+        const string& id = message[1];
+        if (!cancelled_.insert(id).second) return true;  // repeated cancel
+        if (id == running_) {
+            cancel_ = true;  // execute() reports the cleanup phases
+        } else if (submissions_.count(id)) {
+            emit_event("CLEANUP|" + id + "|0|CLEANED|0|0\n");  // queued work: nothing to kill
+        } else {
+            cancelled_.erase(id);
+            emit_event("CANCEL_ACK|" + id + "|" + message[2] + "|UNKNOWN\n");
+        }
+        return true;
+    }
+
+    void enable_control(function<bool()> poll_control) {
+        poll_control_ = move(poll_control);
+        control_active_ = true;
+    }
+    void disable_control() { control_active_ = false; }
+    bool control_active() const { return control_active_; }
 
 private:
     const char* relative(const string& path) const { return path.c_str() + root_.size() + 1; }
@@ -211,6 +264,11 @@ private:
     RunnerSignals& signals_;
     ResourceMonitor& monitor_;
     map<string, Submission> submissions_;
+    set<string> cancelled_;
+    string running_;
+    bool cancel_ = false;
+    bool control_active_ = false;
+    function<bool()> poll_control_;
 };
 
 struct Inbound {
@@ -219,7 +277,8 @@ struct Inbound {
     string tail;
     bool discard = false;
 
-    bool read_frames(int fd, Runner& runner, bool contest) {
+    // channel 0: Contest SUB, 1: Checker RUN, 2: GUI control.
+    bool read_frames(int fd, Runner& runner, int channel) {
         char bytes[kFrameLimitBytes];
         const ssize_t count = read(fd, bytes, sizeof bytes);
         if (count <= 0) return count < 0 && (errno == EINTR || errno == EAGAIN);
@@ -229,7 +288,9 @@ struct Inbound {
             if (byte == '\n') {
                 if (!discard && !tail.empty()) {
                     auto message = fields(tail);
-                    if (!(contest ? runner.submit(move(message)) : runner.run(message))) return false;
+                    const bool ok = channel == 0 ? runner.submit(move(message))
+                                : channel == 1 ? runner.run(message) : runner.control(message);
+                    if (!ok) return false;
                 }
                 tail.clear();
                 discard = false;
@@ -255,11 +316,23 @@ bool serve(const string& root, RunnerSignals& signals, ResourceMonitor& monitor)
     if (contest.get() < 0 || checker.get() < 0 || replies.get() < 0) return false;
 
     Runner runner(root, directory.get(), replies.get(), signals, monitor);
-    pollfd channels[]{{contest.get(), POLLIN, 0}, {checker.get(), POLLIN, 0}, {signals.fd(), POLLIN, 0}};
+    pollfd channels[]{{contest.get(), POLLIN, 0}, {checker.get(), POLLIN, 0}, {signals.fd(), POLLIN, 0},
+                      {-1, POLLIN, 0}};
     Inbound inputs[]{Inbound(contest.get()), Inbound(checker.get())};
     if (inputs[0].limit <= 0 || inputs[1].limit <= 0) return false;
+    // The GUI sends commands on stdin when the Runner is its QProcess child. Other stdin is ignored.
+    struct stat stdin_info{};
+    Inbound control_input(STDIN_FILENO);
+    if (fstat(STDIN_FILENO, &stdin_info) == 0 && S_ISFIFO(stdin_info.st_mode) && control_input.limit > 0) {
+        runner.enable_control([&] {
+            if (control_input.read_frames(STDIN_FILENO, runner, 2)) return true;
+            runner.disable_control();  // end of input: no more commands
+            return false;
+        });
+    }
     while (!signals.stopping()) {
-        const int ready = poll(channels, 3, -1);
+        channels[3].fd = runner.control_active() ? STDIN_FILENO : -1;
+        const int ready = poll(channels, 4, -1);
         if (ready < 0 && errno == EINTR) continue;
         if (ready < 0) return false;
         if (channels[2].revents & (POLLERR | POLLHUP | POLLNVAL)) return false;
@@ -267,9 +340,12 @@ bool serve(const string& root, RunnerSignals& signals, ResourceMonitor& monitor)
             vector<ChildExit> exits;
             if (!signals.reap(exits)) return false;
         }
+        if (channels[3].revents & (POLLIN | POLLHUP | POLLERR) && runner.control_active()) {
+            if (!control_input.read_frames(STDIN_FILENO, runner, 2)) runner.disable_control();
+        }
         for (int i = 0; i < 2 && !signals.stopping(); ++i) {
             if (channels[i].revents & (POLLERR | POLLHUP | POLLNVAL)) return false;
-            if ((channels[i].revents & POLLIN) && !inputs[i].read_frames(channels[i].fd, runner, i == 0))
+            if ((channels[i].revents & POLLIN) && !inputs[i].read_frames(channels[i].fd, runner, i))
                 return false;
         }
     }
@@ -283,6 +359,8 @@ bool run_service(const string& root) {
     sigaddset(&signals_to_dispatch, SIGCHLD);
     if (pthread_sigmask(SIG_BLOCK, &signals_to_dispatch, nullptr) != 0) return false;
 
+    // Adopt orphaned descendants of programs, so that cleanup can find and reap them.
+    if (prctl(PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0) != 0) return false;
     ResourceMonitor monitor;
     if (!monitor.start()) return false;
     bool stopped = false;
