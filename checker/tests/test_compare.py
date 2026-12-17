@@ -1,6 +1,7 @@
 """sha-compare command line. Usage: test_compare.py <sha-compare binary>"""
 
 import os
+import resource
 import subprocess
 import sys
 import tempfile
@@ -39,6 +40,22 @@ def main():
             if (got.returncode, got.stdout) != (0, report + "\n"):
                 print("FAIL", expected, actual, mode, "->", got.returncode, got.stdout)
                 failures += 1
+
+        # hostile output: huge files must cost bounded memory and can never be AC
+        exp.write_bytes(b"1\n")
+        out.write_bytes(b"")
+        os.truncate(out, 700 << 20)
+        check_huge = [run(str(exp), str(out), "trim")]
+        out.write_bytes(b"1\n" + b"\n" * (20 << 20))
+        check_huge.append(run(str(exp), str(out), "trim"))
+        for got, report in zip(check_huge, ("WA line=1\n", "WA line=")):
+            if got.returncode != 0 or not got.stdout.startswith(report):
+                print("FAIL huge ->", got.returncode, got.stdout)
+                failures += 1
+        peak_kib = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
+        if peak_kib > 200 * 1024:
+            print("FAIL peak memory", peak_kib, "KiB")
+            failures += 1
 
         os.mkfifo(Path(tmp, "fifo"))
         os.symlink(out, Path(tmp, "link"))
