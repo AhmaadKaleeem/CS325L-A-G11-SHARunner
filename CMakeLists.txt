@@ -43,3 +43,11 @@ set_tests_properties(runner_ipc PROPERTIES TIMEOUT 20)
 add_test(NAME runner_slots COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/tests/runner/slots_test.py
                                           $<TARGET_FILE:sharunner-runner>)
 set_tests_properties(runner_slots PROPERTIES TIMEOUT 45)
+
+# Adversarial tests: hostile input and races. The slow set adds a 1100-frame burst.
+add_test(NAME runner_adversarial COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/tests/runner/adversarial/protocol_test.py)
+set_tests_properties(runner_adversarial PROPERTIES TIMEOUT 120
+    ENVIRONMENT "RUNNER=$<TARGET_FILE:sharunner-runner>")
+add_test(NAME runner_adversarial_slow COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/tests/runner/adversarial/protocol_test.py Backpressure)
+set_tests_properties(runner_adversarial_slow PROPERTIES TIMEOUT 300 LABELS slow
+    ENVIRONMENT "RUNNER=$<TARGET_FILE:sharunner-runner>;ADVERSARIAL_SLOW=1")

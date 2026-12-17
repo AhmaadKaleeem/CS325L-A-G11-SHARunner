@@ -37,7 +37,6 @@ public:
         Fd wake_;
         std::thread worker_;
         bool active_ = false;
-        bool execution_ = false;
         bool cancelled_ = false;
         std::string id_;
 
@@ -52,8 +51,11 @@ public:
     bool start();
     int fd() const { return wake_.get(); }
     void drain();
-    bool enqueue(std::string id, bool execution, std::function<void(Lane&)> job);
+    bool enqueue(std::string id, std::function<void(Lane&)> job);
+    // Remove queued jobs of this id and cancel the active one. Returns true if one was active.
     bool cancel(const std::string& id);
+    // Number of jobs waiting for a slot. The dispatcher stops reading input when this is high.
+    std::size_t queued() const;
     void notify_children();
     void reap_requests();
     std::vector<std::function<bool()>> take_events();
@@ -65,7 +67,6 @@ public:
 private:
     struct Job {
         std::string id;
-        bool execution;
         std::function<void(Lane&)> run;
     };
     void work(Lane& lane);

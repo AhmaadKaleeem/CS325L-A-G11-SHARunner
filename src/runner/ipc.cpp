@@ -38,6 +38,8 @@ namespace {
 
 constexpr long kFrameLimitBytes = 4096;
 constexpr size_t kPendingReplies = 256;
+// Each queued SUB holds one open source file. Keep this far below the descriptor limit.
+constexpr size_t kQueueLimit = 256;
 constexpr chrono::milliseconds kReplyTimeout{1000};
 constexpr string_view kPathChars =
     "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._/";
@@ -186,14 +188,21 @@ public:
             !under(path, root_ + "/stage/" + id + "/") ||
             !positive(message[4], tl_ms) || !positive(message[5], ml_kb)) return true;
 
-        const auto found = submissions_.find(id);
-        if (found != submissions_.end()) return found->second.request == message;
+        // A repeated or conflicting SUB changes nothing. The first request stays valid.
+        if (submissions_.count(id)) return true;
 
         auto source = make_shared<Fd>(open_beneath(directory_, relative(path), O_RDONLY));
-        if (source->get() < 0) return errno == ELOOP || errno == EXDEV;
-        if (!regular(source->get())) return true;
+        // A symlink or escape attempt is hostile. Drop it without a reply.
+        if (source->get() < 0 && (errno == ELOOP || errno == EXDEV)) return true;
+        // Any other unusable source is an infrastructure error. Answer it, so the peer does not wait.
+        if (source->get() < 0 || !regular(source->get())) {
+            Submission failed{move(message), {}, tl_ms, ml_kb, {}};
+            failed.program.internal_error = true;
+            submissions_.emplace(id, move(failed));
+            return replies_.push("COMPILED|" + id + "|IE|-\n");
+        }
         submissions_.emplace(id, Submission{move(message), {}, tl_ms, ml_kb, {}});
-        return jobs_.enqueue(id, false, [this, id, language, source](JobPool::Lane& lane) {
+        return jobs_.enqueue(id, [this, id, language, source](JobPool::Lane& lane) {
             bool cleanup_failed = false;
             Prepared program = prepare(id, language, source->get(), root_, nullptr, nullptr,
                 [&](const RunSpec& spec) {
@@ -204,6 +213,10 @@ public:
                 });
             lane.publish([this, id, program = move(program), cleanup_failed]() mutable {
                 if (cleanup_failed) return false;
+                if (cancelled_.count(id)) {
+                    if (cleanup_reported_.insert(id).second) emit_event("CLEANUP|" + id + "|0|CLEANED|0|0\n");
+                    return true;
+                }
                 const string bin = program.ok ? program.argv.back() : "-";
                 const string status = program.ok ? "OK" : program.internal_error ? "IE" : "CE";
                 submissions_.at(id).program = move(program);
@@ -218,12 +231,14 @@ public:
             !positive(message[2], ordinal) || !under(message[3], root_ + "/tests/")) return true;
         const string& id = message[1];
         const auto found = submissions_.find(id);
-        if (found == submissions_.end() || !found->second.program.ok || cancelled_.count(id)) return true;
+        if (found == submissions_.end() || cancelled_.count(id)) return true;
         Submission& sub = found->second;
-        const auto [test, inserted] = sub.tests.emplace(ordinal, message[3]);
-        if (!inserted) return test->second == message[3];
+        // The peer asked for a run that has no program. Answer IE, so it does not wait.
+        if (!sub.program.ok) return replies_.push("RES|" + id + "|" + message[2] + "|IE|0|0|-\n");
+        // A repeated or conflicting RUN changes nothing. The first request stays valid.
+        if (!sub.tests.emplace(ordinal, message[3]).second) return true;
 
-        return jobs_.enqueue(id, true, [this, message, ordinal, program = sub.program,
+        return jobs_.enqueue(id, [this, message, ordinal, program = sub.program,
                                        tl_ms = sub.tl_ms, ml_kb = sub.ml_kb](JobPool::Lane& lane) {
             run_job(message, ordinal, program, tl_ms, ml_kb, lane);
         });
@@ -389,8 +404,10 @@ bool serve(const string& root, RunnerSignals& signals, ResourceMonitor& monitor,
             continue;
         }
 
-        pollfd channels[]{{closing ? -1 : contest.get(), POLLIN, 0},
-                          {closing ? -1 : checker.get(), POLLIN, 0},
+        // Stop reading requests while the queue is full. The writers then wait in the FIFO.
+        const bool saturated = jobs.queued() >= kQueueLimit;
+        pollfd channels[]{{closing || saturated ? -1 : contest.get(), POLLIN, 0},
+                          {closing || saturated ? -1 : checker.get(), POLLIN, 0},
                           {signals.fd(), POLLIN, 0},
                           {!closing && control_open ? STDIN_FILENO : -1, POLLIN, 0},
                           {jobs.fd(), POLLIN, 0}, {closing ? -1 : outbound.fd(), POLLOUT, 0}};

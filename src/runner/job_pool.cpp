@@ -84,11 +84,11 @@ bool JobPool::Lane::cancelled() const {
     return cancelled_;
 }
 
-bool JobPool::enqueue(string id, bool execution, function<void(Lane&)> job) {
+bool JobPool::enqueue(string id, function<void(Lane&)> job) {
     {
         lock_guard lock(mutex_);
         if (stopping_) return false;
-        queued_.push_back({move(id), execution, move(job)});
+        queued_.push_back({move(id), move(job)});
     }
     changed_.notify_all();
     return true;
@@ -99,10 +99,10 @@ bool JobPool::cancel(const string& id) {
     {
         lock_guard lock(mutex_);
         queued_.erase(remove_if(queued_.begin(), queued_.end(), [&](const Job& job) {
-            return job.execution && job.id == id;
+            return job.id == id;
         }), queued_.end());
         for (auto& lane : lanes_) {
-            if (!lane.active_ || !lane.execution_ || lane.id_ != id) continue;
+            if (!lane.active_ || lane.id_ != id) continue;
             lane.cancelled_ = true;
             notify(lane.fd());
             active = true;
@@ -110,6 +110,11 @@ bool JobPool::cancel(const string& id) {
     }
     changed_.notify_all();
     return active;
+}
+
+size_t JobPool::queued() const {
+    lock_guard lock(mutex_);
+    return queued_.size();
 }
 
 void JobPool::notify_children() {
@@ -142,7 +147,6 @@ void JobPool::work(Lane& lane) {
         queued_.erase(next);
         lane.active_ = true;
         lane.id_ = move(job.id);
-        lane.execution_ = job.execution;
         lane.cancelled_ = false;
         lock.unlock();
         lane.drain();

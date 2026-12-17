@@ -88,6 +88,7 @@ RunResult execute_isolated(const RunSpec& spec, ResourceMonitor& monitor, JobPoo
     bool memory_sent = false;
     bool deadline_sent = false;
     bool completed = false;
+    bool reset_seen = false;
     RunResult result = failed;
     try {
         while (!completed) {
@@ -108,18 +109,21 @@ RunResult execute_isolated(const RunSpec& spec, ResourceMonitor& monitor, JobPoo
                               {watching ? monitor.fd(slot) : -1, POLLIN, 0}};
             const int ready = poll(channels, 3, -1);
             if (ready < 0 && errno == EINTR) continue;
-            if (ready < 0 || ((channels[0].revents | channels[1].revents | channels[2].revents) &
-                              (POLLERR | POLLNVAL))) break;
+            if (ready < 0 || ((channels[1].revents | channels[2].revents) & (POLLERR | POLLNVAL)) ||
+                (channels[0].revents & POLLNVAL)) break;
             if (channels[1].revents & POLLIN) lane.drain();
             if ((channels[2].revents & POLLIN) && !monitor.drain(slot)) break;
-            if (!(channels[0].revents & POLLIN)) {
-                if (channels[0].revents & POLLHUP) break;
-                continue;
-            }
+            if (!(channels[0].revents & (POLLIN | POLLHUP | POLLERR))) continue;
 
+            // A host can exit with a command unread. The socket then reports ECONNRESET once,
+            // before it returns the result that the host already sent. Read until the socket is empty.
             HostEvent event{};
             const auto received = recv(client.get(), &event, sizeof event, MSG_TRUNC | MSG_DONTWAIT);
             if (received < 0 && errno == EINTR) continue;
+            if (received < 0 && errno == ECONNRESET && !reset_seen) {
+                reset_seen = true;
+                continue;
+            }
             if (received != sizeof event || !memchr(event.text, '\0', sizeof event.text)) break;
             if (event.kind == HostEvent::started && !watching && event.pid > 0) {
                 monitor.watch(event.pid, started_at + chrono::milliseconds(spec.tl_ms), spec.ml_kb, slot);
