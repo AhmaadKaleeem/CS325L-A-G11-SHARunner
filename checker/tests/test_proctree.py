@@ -77,7 +77,17 @@ for count, deep, ignore in [(1, 1, False), (2, 2, False), (10, 3, False), (64, 8
         proc.wait(timeout=5)
     check(f"{count}/{deep} group gone", wait_gone(proc.pid), 0)
 
+proc = subprocess.Popen([binary], stdin=subprocess.PIPE, stdout=subprocess.PIPE, start_new_session=True)
+proc.stdin.write(b"6 3 ignore-term\n")
+proc.stdin.close()
+ready = b""
+while len(ready) < 6 and (chunk := os.read(proc.stdout.fileno(), 6 - len(ready))):
+    ready += chunk
+check("arguments on stdin", (ready, len(members(proc.pid))), (b"." * 6, 6))
+os.killpg(proc.pid, signal.SIGKILL)
+proc.wait(timeout=5)
+
 for bad in [[], ["0", "1"], ["65", "8"], ["4", "9"], ["4", "1"], ["4", "3", "nope"], ["4x", "3"]]:
-    check(f"refuses {bad}", subprocess.run([binary, *bad], capture_output=True, timeout=5).returncode, 2)
+    check(f"refuses {bad}", subprocess.run([binary, *bad], capture_output=True, timeout=5, input=b"").returncode, 2)
 
 raise SystemExit(1 if failures else 0)

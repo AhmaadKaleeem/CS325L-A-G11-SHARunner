@@ -1,8 +1,12 @@
 /* proctree <processes 1..64> <depth 1..8> [ignore-term]
  *
+ * Without arguments the same words are read from stdin, so it can be submitted as a Run Code
+ * program with them as its input.
+ *
  * A controlled process tree for Cancel and Clean Kill: exactly that many processes in the caller's
  * process group, min(depth, processes) levels deep. Each writes '.' once its children exist, then
  * sleeps until a signal ends it. */
+#define _POSIX_C_SOURCE 200809L
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -38,12 +42,20 @@ static int number(const char *s, int max) {
 }
 
 int main(int argc, char **argv) {
-    int size, levels;
+    static char words[3][16];
+    char *args[4] = {0};
+    int size, levels, i;
+    if (argc == 1) {
+        int n = scanf("%15s %15s %15s", words[0], words[1], words[2]);
+        for (i = 0; i < n; i++) args[i + 1] = words[i];
+        argc = n > 0 ? n + 1 : 1;
+        argv = args;
+    }
     if (argc < 3 || argc > 4 || !(size = number(argv[1], 64)) || !(levels = number(argv[2], 8)) ||
         (size > 1 && levels < 2) || (argc == 4 && strcmp(argv[3], "ignore-term") != 0)) {
         fprintf(stderr, "usage: proctree <processes 1..64> <depth 1..8> [ignore-term]\n");
         return 2;
     }
-    if (argc == 4) signal(SIGTERM, SIG_IGN); /* inherited by every descendant */
+    if (argc == 4) signal(SIGTERM, SIG_IGN); /* before the first fork: every descendant inherits */
     grow(size, levels);
 }
