@@ -33,13 +33,13 @@ static ipc_err fail(ipc_writer *w, ipc_err why) {
 ipc_err ipc_writer_flush(ipc_writer *w) {
     if (w->broken) return IPC_ERR_BROKEN;
     while (w->count) {
-        long r;
-        if (w->clock_fn() >= w->slot[w->head].deadline) return fail(w, IPC_ERR_TIMEOUT);
-        r = w->write_fn(w->fd, w->slot[w->head].data, w->slot[w->head].len);
+        long r = w->write_fn(w->fd, w->slot[w->head].data, w->slot[w->head].len);
         if (r < 0) {
-            if (errno == EINTR) continue;
-            if (errno == EAGAIN || errno == EWOULDBLOCK) return IPC_ERR_AGAIN;
-            return fail(w, IPC_ERR_BROKEN);
+            int e = errno;
+            if (e != EINTR && e != EAGAIN && e != EWOULDBLOCK) return fail(w, IPC_ERR_BROKEN);
+            if (ipc_writer_timeout_ms(w) == 0) return fail(w, IPC_ERR_TIMEOUT);
+            if (e == EINTR) continue;
+            return IPC_ERR_AGAIN;
         }
         if ((size_t)r != w->slot[w->head].len) return fail(w, IPC_ERR_BROKEN);
         w->head = (w->head + 1) % IPC_QUEUE_DEPTH;
@@ -49,5 +49,12 @@ ipc_err ipc_writer_flush(ipc_writer *w) {
 }
 
 int ipc_writer_pending(const ipc_writer *w) { return w->count != 0; }
+
+int ipc_writer_timeout_ms(const ipc_writer *w) {
+    int64_t left;
+    if (!w->count) return -1;
+    left = w->slot[w->head].deadline - w->clock_fn();
+    return left > 0 ? (int)left : 0;
+}
 
 int ipc_writer_fd(const ipc_writer *w) { return w->fd; }

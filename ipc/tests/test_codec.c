@@ -100,6 +100,10 @@ int main(void) {
     CHECK(m.exit_value == 9 && m.ms == 12 && m.kb == 1536);
     CHECK(strcmp(m.id, A) == 0 && strcmp(m.path, "-") == 0);
 
+    /* nothing from the previous frame survives */
+    CHECK(parse(IPC_CHECKER_TO_GUI, "RELEASE|" A) == IPC_OK);
+    CHECK(m.test == 0 && m.ms == 0 && m.kb == 0 && m.exit_kind == 0 && m.exit_value == 0);
+
     /* embedded NUL */
     CHECK(ipc_parse(IPC_CHECKER_TO_GUI, "RELEASE|" A "\0x", 42, &m) == IPC_ERR_BYTE);
 

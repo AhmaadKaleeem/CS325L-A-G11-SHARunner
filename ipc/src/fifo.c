@@ -35,7 +35,12 @@ ipc_err ipc_read(int fd, ipc_framer *f, ipc_line_fn cb, void *ctx) {
     return errno == EAGAIN || errno == EWOULDBLOCK ? IPC_ERR_AGAIN : IPC_ERR_IO;
 }
 
-long ipc_write(int fd, const void *buf, size_t n) { return (long)write(fd, buf, n); }
+/* A blocking fd would freeze the caller past every deadline, so switch it here. */
+long ipc_write(int fd, const void *buf, size_t n) {
+    int flags = fcntl(fd, F_GETFL);
+    if (flags < 0 || (!(flags & O_NONBLOCK) && fcntl(fd, F_SETFL, flags | O_NONBLOCK) < 0)) return -1;
+    return (long)write(fd, buf, n);
+}
 
 int64_t ipc_now_ms(void) {
     struct timespec t;

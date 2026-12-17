@@ -44,12 +44,22 @@ int main(void) {
 
     /* deadline expiry is final */
     reset(&w);
-    script[0] = EAGAIN;
+    script[0] = script[1] = EAGAIN;
+    CHECK(ipc_writer_timeout_ms(&w) == -1);
     CHECK(ipc_writer_push(&w, "one\n", 4, 50) == IPC_OK);
     CHECK(ipc_writer_flush(&w) == IPC_ERR_AGAIN);
+    now = 20;
+    CHECK(ipc_writer_timeout_ms(&w) == 30);
     now = 50;
     CHECK(ipc_writer_flush(&w) == IPC_ERR_TIMEOUT);
     CHECK(ipc_writer_flush(&w) == IPC_ERR_BROKEN);
+
+    /* a late flush still sends if the fd is writable: the deadline bounds stalls only */
+    reset(&w);
+    CHECK(ipc_writer_push(&w, "one\n", 4, 50) == IPC_OK);
+    now = 1000;
+    CHECK(ipc_writer_timeout_ms(&w) == 0);
+    CHECK(ipc_writer_flush(&w) == IPC_OK && strcmp(sent, "one\n") == 0);
 
     /* short write and EPIPE break the channel, no suffix is sent */
     reset(&w);

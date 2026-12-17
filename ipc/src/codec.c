@@ -220,8 +220,9 @@ ipc_err ipc_parse(ipc_channel ch, const char *line, size_t len, ipc_msg *out) {
     while (expected < MAX_FIELDS - 1 && OPS[op].f[expected] != F_END) expected++;
     if (parts != expected + 1) return IPC_ERR_FIELDS;
 
+    memset(out, 0, offsetof(ipc_msg, path)); /* no values left over from the last frame */
+    out->path[0] = out->path2[0] = '\0';
     out->op = (ipc_op)op;
-    out->id[0] = out->session[0] = out->request[0] = out->path[0] = out->path2[0] = '\0';
     for (i = 0; i < expected; i++) {
         ipc_err e = read_field(OPS[op].f[i], part[i + 1], ch, out);
         if (e != IPC_OK) return e;

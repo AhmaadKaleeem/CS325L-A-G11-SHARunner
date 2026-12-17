@@ -22,9 +22,13 @@ static void observe(void *ctx, ipc_err err, const char *line, size_t len) {
 
 /* EAGAIN once, then accept everything. */
 static int calls, copies;
+static char frame[IPC_MAX_FRAME], sent[IPC_MAX_FRAME];
+static size_t sent_len;
 static long busy_once(int fd, const void *buf, size_t n) {
-    (void)fd, (void)buf;
+    (void)fd;
     if (calls++ == 0) { errno = EAGAIN; return -1; }
+    memcpy(sent, buf, n);
+    sent_len = n;
     copies++;
     return (long)n;
 }
@@ -32,10 +36,15 @@ static int64_t still(void) { return 0; }
 
 static int write_scenario(void) {
     static ipc_writer w;
+    static ipc_msg m;
+    size_t len;
+    m.op = IPC_RELEASE;
+    memset(m.id, 'a', IPC_TOKEN_LEN);
+    if (ipc_format(IPC_CHECKER_TO_GUI, &m, frame, sizeof frame, &len) != IPC_OK) return 1;
     ipc_writer_init(&w, -1, busy_once, still);
-    if (ipc_writer_push(&w, "RELEASE|x\n", 10, 1) != IPC_OK) return 1;
+    if (ipc_writer_push(&w, frame, len, 1) != IPC_OK) return 1;
     if (ipc_writer_flush(&w) != IPC_ERR_AGAIN || ipc_writer_flush(&w) != IPC_OK) return 1;
-    if (copies == 1) puts("write one complete frame");
+    if (copies == 1 && sent_len == len && memcmp(sent, frame, len) == 0) puts("write one complete frame");
     return 0;
 }
 

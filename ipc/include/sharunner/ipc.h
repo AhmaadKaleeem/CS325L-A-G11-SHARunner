@@ -49,7 +49,15 @@ enum { IPC_ACK_ACCEPTED, IPC_ACK_TOO_LATE, IPC_ACK_UNKNOWN, IPC_ACK_STOPPED };
 enum { IPC_CLEAN_TERMINATING, IPC_CLEAN_CLEANED, IPC_CLEAN_FAILED };
 enum { IPC_EXIT_CODE, IPC_EXIT_SIGNAL, IPC_EXIT_TLE, IPC_EXIT_MLE, IPC_EXIT_IE };
 
-/* One decoded frame. Only the members listed for `op` are meaningful. */
+/* One decoded frame. Members not used by `op` are zero after ipc_parse:
+ *   SUB: id lang path tl_ms ml_kb           COMPILED: id compile path
+ *   RES: id test exit_* ms kb path          RUN: id test path
+ *   VERDICT: id verdict passed total        LIMIT: id test limit
+ *   READY, STOPPED, START: session          SERVICE_DOWN: session role reason
+ *   CANCEL: id request                      CUSTOM: id lang path path2 tl_ms ml_kb
+ *   CANCEL_ACK: id request ack              CLEANUP: id test cleanup reaped remaining
+ *   CUSTOM_RESULT: id exit_* ms kb path     CUSTOM_CE: id path
+ *   QUEUE_STATUS: pending active            RELEASE: id */
 typedef struct {
     ipc_op op;
     char id[IPC_TOKEN_LEN + 1];
@@ -76,7 +84,8 @@ typedef struct {
     int discarding;
 } ipc_framer;
 
-/* err is IPC_OK with a line, or IPC_ERR_OVERLONG with line == NULL. */
+/* err is IPC_OK with a line, or IPC_ERR_OVERLONG with line == NULL.
+ * `line` is not NUL-terminated and is valid only during the call: copy what you keep. */
 typedef void (*ipc_line_fn)(void *ctx, ipc_err err, const char *line, size_t len);
 
 void ipc_framer_init(ipc_framer *f); /* also drops a partial record */
@@ -103,12 +112,14 @@ ipc_err ipc_writer_push(ipc_writer *w, const char *frame, size_t len, int deadli
 /* IPC_OK when drained, IPC_ERR_AGAIN: poll for POLLOUT, TIMEOUT/BROKEN are final. */
 ipc_err ipc_writer_flush(ipc_writer *w);
 int ipc_writer_pending(const ipc_writer *w);
+/* poll() timeout for the oldest frame: -1 if idle. Flush again when it expires. */
+int ipc_writer_timeout_ms(const ipc_writer *w);
 int ipc_writer_fd(const ipc_writer *w);
 
 /* POSIX only (fifo.c). */
 ipc_err ipc_fifo_open(const char *path, int *fd);
 ipc_err ipc_read(int fd, ipc_framer *f, ipc_line_fn cb, void *ctx);
-long ipc_write(int fd, const void *buf, size_t n);
+long ipc_write(int fd, const void *buf, size_t n); /* makes fd non-blocking */
 int64_t ipc_now_ms(void);
 
 #ifdef __cplusplus
