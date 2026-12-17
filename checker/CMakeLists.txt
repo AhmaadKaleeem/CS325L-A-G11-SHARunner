@@ -15,9 +15,18 @@ add_compile_options(-Wall -Wextra -Werror)
 
 add_executable(sha-compare src/sha_compare.c)
 
+add_subdirectory(../ipc ipc)
+add_library(checker_engine STATIC src/engine.c)
+target_include_directories(checker_engine PUBLIC src)
+target_link_libraries(checker_engine PUBLIC sharunner_ipc)
+
 include(CTest)
 if(BUILD_TESTING)
   find_package(Python3 REQUIRED COMPONENTS Interpreter)
   add_test(NAME compare
     COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_compare.py $<TARGET_FILE:sha-compare>)
+
+  add_executable(test_engine tests/test_engine.c)
+  target_link_libraries(test_engine PRIVATE checker_engine)
+  add_test(NAME engine COMMAND test_engine)
 endif()

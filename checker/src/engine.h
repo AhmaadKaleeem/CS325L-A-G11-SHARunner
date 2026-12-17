@@ -1,0 +1,47 @@
+/* Verdict engine: results and verdicts of every evaluation. No threads and no I/O of its own;
+ * the caller holds one mutex around every call. */
+#ifndef CHECKER_ENGINE_H
+#define CHECKER_ENGINE_H
+
+#include <stdint.h>
+#include "sharunner/ipc.h"
+
+#define ENGINE_KEY_LEN 64
+
+typedef struct {
+    char key[ENGINE_KEY_LEN + 1];
+    uint32_t total; /* number of tests */
+    int trim;
+} engine_problem;
+
+/* Fills `out` with the problem chosen for submission `id`; 0 on success. */
+typedef int (*engine_lookup_fn)(void *ctx, const char *id, engine_problem *out);
+
+/* One comparison to run: tests/<key>/<test>.out against `actual`. */
+typedef struct {
+    char id[IPC_TOKEN_LEN + 1];
+    char key[ENGINE_KEY_LEN + 1];
+    uint32_t test;
+    int trim;
+    char actual[IPC_MAX_FRAME];
+} engine_job;
+
+typedef struct engine engine;
+
+engine *engine_new(engine_lookup_fn lookup, void *ctx);
+void engine_free(engine *g);
+
+/* Feed one parsed runner frame (COMPILED, RES or LIMIT). Returns 1 if a comparison was queued. */
+int engine_frame(engine *g, const ipc_msg *m);
+/* Runner is gone: every unfinished evaluation ends as IE. */
+void engine_runner_down(engine *g);
+
+/* Takes one queued comparison; 0 if none. Every taken job needs engine_compare_done. */
+int engine_next_job(engine *g, engine_job *job);
+/* verdict is IPC_AC, IPC_WA or IPC_IE. */
+void engine_compare_done(engine *g, const char *id, int verdict);
+
+/* Takes the next frame to send (RUN, VERDICT or RELEASE); 0 if none. */
+int engine_pop(engine *g, ipc_msg *out);
+
+#endif
