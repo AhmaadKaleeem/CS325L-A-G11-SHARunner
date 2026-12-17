@@ -9,7 +9,9 @@
 | `checker_to_runner.fifo` | Checker → Runner | `RUN\|id\|test\|in_path` |
 | `checker_to_contest.fifo` | Checker → Contest | `VERDICT\|id\|AC/WA/TLE/MLE/RE/CE/IE\|passed/total` |
 
-Proposed additive Runner → Checker frame: `LIMIT|id|test|TLE/MLE`. LIMIT may precede final RES and carries no usage metrics.
+Proposed additive Runner → Checker frame: `LIMIT|id|test|TLE/MLE`. The Runner sends it when it starts to terminate the program, before the final RES. It carries no usage metrics. The send is one non-blocking write. A full FIFO drops it, and RES still follows. `COMPILED|id|IE|-` reports an infrastructure failure of the compile step. The service keeps running.
+
+Runner control on stdin and stdout (only when stdin is a pipe): `CANCEL|id|request` stops the running test of `id` with TERM, a 500 ms grace period and KILL, and the Runner sends no RES for it. Events are `CLEANUP|id|test|TERMINATING|0|0` then `CLEANUP|id|test|CLEANED/FAILED|reaped|remaining`. A cancel for a known submission that does not run sends `CLEANUP|id|0|CLEANED|0|0`. Later RUN frames for that `id` are dropped. A cancel for an unknown `id` sends `CANCEL_ACK|id|request|UNKNOWN`. A repeated cancel is silent.
 
 ## Fields and framing
 

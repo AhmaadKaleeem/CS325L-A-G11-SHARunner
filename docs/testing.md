@@ -24,7 +24,7 @@ Verified on 17 December 2026 with WSL2 Linux 6.18.33, GCC 15.2 and CMake 4.2. Al
 | AT-02, Runner | A compiled C++ infinite loop with a 1 s limit returned TLE in 1,001.1–1,001.8 ms across five runs. The Runner reaped the child before sending each reply. The same test took 2,047.8 ms before the wall-clock fix. |
 | AT-02 resistant variant | A sleeping child ignored SIGTERM. The Runner sent SIGKILL after the 500 ms grace and reported TLE at 1,502.2 ms. The child was reaped. |
 
-For a local session, start `sharunner-runner [session-root]` after the session owner creates the three Runner FIFOs. The default root is `/tmp/sharunner`. Stage source under `stage/<id>/` and input under `tests/` inside that root. The executable uses the proposed wire formats. It processes one request at a time, allows 1 s for each FIFO reply, and caps captured stdout at 8 MiB per child. An oversized capture reports IE and discards the partial output. Prep infrastructure failure exits the service with an IE diagnostic. The current wire format has no compile IE frame.
+For a local session, start `sharunner-runner [session-root]` after the session owner creates the three Runner FIFOs. The default root is `/tmp/sharunner`. Stage source under `stage/<id>/` and input under `tests/` inside that root. The executable uses the proposed wire formats. It processes one request at a time, allows 1 s for each FIFO reply, and caps captured stdout at 8 MiB per child. An oversized capture reports IE and discards the partial output. An infrastructure failure of the compile step sends `COMPILED|id|IE|-` and the service keeps running.
 
 The live tests cover the Runner side of the contracts. Checker verdicts, scoring, GUI supervision, process-group cancellation and coordinated shutdown require later phases. DEC-07, DEC-08, DEC-10 and DEC-15 remain proposed.
 
@@ -60,7 +60,12 @@ Verified in WSL Ubuntu on 17 December 2026. All five CTest suites passed.
 | Descendant outlives program | A program exited 0 and left a SIGTERM-ignoring `sleep` that held stdout. The run returned `EXIT:0` in 560 ms. The group was clean and the descendant was gone. |
 | TLE with descendant | A busy loop with a SIGTERM-ignoring descendant returned TLE in 1,560 ms at a 1 s wall limit. The group was clean and the descendant was gone. |
 
-Grandchildren that call `setsid` or `setpgid` leave the group and are not covered. See [process management](process-management.md).
+| Session escapee | A descendant called `setsid()` and ignored SIGTERM. The program exited 0. Cleanup found it as an adopted orphan, killed it and reaped it. `reaped` was at least 2. |
+| Cancel | `CANCEL` on stdin stopped a TERM-resistant program and a `setsid` descendant. The Runner sent `CLEANUP` TERMINATING, then CLEANED with `reaped` 2 and `remaining` 0. It sent no RES. Repeated cancel was silent. A queued RUN of the cancelled id was dropped. An unknown id got `CANCEL_ACK ... UNKNOWN`. |
+| Early LIMIT | A looping test sent `LIMIT|id|test|TLE` before its RES. The hook ran once. |
+| Early MLE | A program that held 100 MiB with a 50 MiB limit was stopped and reported MLE in 64–163 ms. |
+
+See [process management](process-management.md) for the remaining limits.
 
 ## Contract cases
 
