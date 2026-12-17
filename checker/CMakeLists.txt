@@ -24,6 +24,9 @@ find_package(Threads REQUIRED)
 add_executable(sharunner-checker src/service.c src/inventory.c)
 target_link_libraries(sharunner-checker PRIVATE checker_engine Threads::Threads)
 
+# Process-tree program for the Cancel and Clean Kill checks.
+add_executable(proctree fixtures/proctree.c)
+
 include(CTest)
 if(BUILD_TESTING)
   find_package(Python3 REQUIRED COMPONENTS Interpreter)
@@ -33,6 +36,10 @@ if(BUILD_TESTING)
   add_executable(test_engine tests/test_engine.c)
   target_link_libraries(test_engine PRIVATE checker_engine)
   add_test(NAME engine COMMAND test_engine)
+
+  add_test(NAME proctree
+    COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_proctree.py $<TARGET_FILE:proctree>)
+  set_tests_properties(proctree PROPERTIES TIMEOUT 60)
 
   add_test(NAME service
     COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_service.py
