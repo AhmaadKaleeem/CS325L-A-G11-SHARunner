@@ -22,12 +22,12 @@ if mode == "resist":
     signal.signal(signal.SIGTERM, signal.SIG_IGN)
     script = ("import os, signal, time; os.setsid(); "
               "signal.signal(signal.SIGTERM, signal.SIG_IGN); "
-              "open('descendant-ready', 'w').write(os.readlink('/proc/self')); time.sleep(30)")
+              "open('descendant-ready', 'w').write(str(os.getpid())); time.sleep(30)")
     subprocess.Popen([sys.executable, "-c", script])
     while not (Path("descendant-ready").exists() and Path("descendant-ready").read_text()):
         time.sleep(0.005)
     descendant = int(Path("descendant-ready").read_text())
-Path("mark.tmp").write_text(f"{os.readlink('/proc/self')} {descendant}")
+Path("mark.tmp").write_text(f"{os.getpid()} {descendant}")
 Path("mark.tmp").rename("started")
 while not Path("release").exists():
     time.sleep(0.01)
@@ -101,9 +101,34 @@ def exercise(binary, root, helper_failure=False):
         frames = ''.join(f'RUN|{job:032x}|1|{tests / str(job)}\n' for job in jobs).encode()
         assert os.write(checker, frames) == len(frames)
 
+    host_pids = {}
+
+    def host_pid_of(job, jail_pid):
+        # The program sees only its own pid namespace. NSpid ends with the pid inside it. The
+        # workspace of the job tells the jobs apart.
+        for entry in Path("/proc").iterdir():
+            if not entry.name.isdigit():
+                continue
+            try:
+                numbers = next(l for l in (entry / "status").read_text().splitlines() if l.startswith("NSpid:")).split()[1:]
+                if len(numbers) > 1 and int(numbers[-1]) == jail_pid and (entry / "cwd").resolve() == work[job]:
+                    return int(entry.name)
+            except (OSError, StopIteration):
+                continue
+        return None
+
     def started(job):
         marker = work[job] / 'started'
-        return tuple(map(int, marker.read_text().split())) if marker.exists() else ()
+        if job in host_pids:
+            return host_pids[job]
+        if not marker.exists():
+            return ()
+        jail = tuple(map(int, marker.read_text().split()))
+        mapped = tuple(host_pid_of(job, pid) if pid else 0 for pid in jail)
+        if None in mapped:
+            return ()  # the program is not visible yet
+        host_pids[job] = mapped
+        return mapped
 
     def release(*jobs):
         for job in jobs:

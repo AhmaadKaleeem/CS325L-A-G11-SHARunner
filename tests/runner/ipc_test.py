@@ -25,9 +25,22 @@ def descendants(pid):
     return found
 
 
+def host_pid_of(runner_pid, jail_pid):
+    # NSpid lists the pid in each namespace, the outer one first. The last number is the jail pid.
+    for pid in descendants(runner_pid):
+        try:
+            line = next(l for l in Path(f'/proc/{pid}/status').read_text().splitlines() if l.startswith('NSpid:'))
+        except (OSError, StopIteration):
+            continue
+        numbers = line.split()[1:]
+        if len(numbers) > 1 and int(numbers[-1]) == jail_pid:
+            return pid
+    raise AssertionError(f'no host process for jail pid {jail_pid}')
+
+
 def host_pid():
-    # Judged programs run in a PID namespace. /proc/self gives the pid that the host sees.
-    return "os.readlink('/proc/self')"
+    # A judged program sees only its own pid namespace. The test maps the pid to the host pid.
+    return 'str(os.getpid())'
 
 
 def events(runner, count):
@@ -59,7 +72,7 @@ def check_cancel(contest, checker, receive, replies, runner, root, tests, input_
     while not (workspace / 'started').exists() or not (workspace / 'started').read_text():
         assert monotonic() < deadline, 'Cancel test program did not start'
         select.select([], [], [], 0.01)
-    escaped = int((workspace / 'started').read_text())
+    escaped = host_pid_of(runner.pid, int((workspace / 'started').read_text()))
     started = monotonic()
     runner.stdin.write(f'CANCEL|{cancel_id}|{request}\nCANCEL|{cancel_id}|{request}\n'.encode())
     runner.stdin.flush()
@@ -226,7 +239,7 @@ def run_case(binary, root):
                 while not started.exists() or not started.read_text():
                     assert monotonic() < deadline, 'Shutdown test child did not start'
                     select.select([], [], [], 0.01)
-                child_pid = int(started.read_text())
+                child_pid = host_pid_of(runner.pid, int(started.read_text()))
                 with_pid = os.pidfd_open(child_pid)
                 try:
                     tasks = Path(f'/proc/{runner.pid}/task')
