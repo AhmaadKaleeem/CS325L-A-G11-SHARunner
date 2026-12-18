@@ -267,7 +267,10 @@ int main(void) {
     PANEL(g, TEST(A, "1", "AC", "0", "-") VERDICT(A, "IE", "1/2") VERDICT(A, "IE", "1/2") RELEASE(A));
 
     /* no problem to name, and nothing for the panel after Cancel */
-    g = fresh(2);
+    g = fresh(2); /* a compile error still names its problem; its ratio stays 0/0 */
+    feed(g, "COMPILED|" A "|CE|-");
+    PANEL(g, EVAL(A, "sum-01", "2") VERDICT(A, "CE", "0/0") VERDICT(A, "CE", "0/0") RELEASE(A));
+    g = fresh(0);
     feed(g, "COMPILED|" A "|CE|-");
     PANEL(g, EVAL(A, "-", "0") VERDICT(A, "CE", "0/0") VERDICT(A, "CE", "0/0") RELEASE(A));
     g = fresh(1);

@@ -146,10 +146,10 @@ ProblemsPanel::ProblemsPanel(const QString &problemsDir, QWidget *parent)
     all->addLayout(right, 1);
     all->itemAt(0)->widget()->setMaximumWidth(180);
 
-    connect(list, &QListWidget::currentRowChanged, this, [this] { showProblem(); });
+    connect(list, &QListWidget::currentRowChanged, this, [this] { showProblem(firstFailure()); });
     connect(table, &QTableWidget::itemSelectionChanged, this, [this] { showTest(); });
     list->setCurrentRow(problems.isEmpty() ? -1 : 0);
-    if (problems.isEmpty()) showProblem();
+    if (problems.isEmpty()) showProblem(-1);
 }
 
 const Problem *ProblemsPanel::current() const {
@@ -164,7 +164,14 @@ const ProblemsPanel::Submission *ProblemsPanel::shown() const {
     return found == submissions.constEnd() ? nullptr : &*found;
 }
 
-void ProblemsPanel::showProblem() {
+int ProblemsPanel::firstFailure() const {
+    const Submission *s = shown();
+    for (int i = 0; s && i < s->tests.size(); ++i)
+        if (s->tests[i].verdict >= 0 && s->tests[i].verdict != IPC_AC) return i;
+    return 0;
+}
+
+void ProblemsPanel::showProblem(int pick) {
     const Problem *p = current();
     const Submission *s = shown();
     statement->setPlainText(p ? p->statement : QString());
@@ -175,7 +182,6 @@ void ProblemsPanel::showProblem() {
         for (int i = 0; i < s->tests.size() && running < 0; ++i)
             if (s->tests[i].verdict < 0) running = i;
 
-    int select = -1;
     {
         const QSignalBlocker blocker(table);
         const int previous = table->currentRow();
@@ -188,20 +194,20 @@ void ProblemsPanel::showProblem() {
                 else if (s->cancelled) result = tr("Cancelled");
                 else if (s->verdict >= 0) result = tr("Not run");
                 else result = i == running ? tr("Running") : tr("Waiting");
-            } else if (verdict != IPC_AC) {
-                select = i;
             }
             table->setItem(i, 0, new QTableWidgetItem(QString::number(i + 1)));
             table->setItem(i, 1, new QTableWidgetItem(i < p->samples ? tr("Sample") : tr("Hidden")));
             table->setItem(i, 2, new QTableWidgetItem(result));
         }
-        if (select < 0) select = previous >= 0 && previous < tests ? previous : 0;
+        int select = pick >= 0 ? pick : previous;
+        if (select < 0 || select >= tests) select = 0;
         if (tests) table->selectRow(select);
     }
 
     if (!s) status->setText(tr("No submission yet"));
     else if (s->cancelled) status->setText(tr("Cancelled"));
     else if (s->verdict < 0) status->setText(tr("Judging..."));
+    else if (s->verdict == IPC_CE) status->setText(verdictName(IPC_CE));
     else status->setText(tr("%1: %2 of %3 tests passed").arg(verdictName(s->verdict))
                              .arg(s->passed).arg(s->tests.size()));
     showTest();
@@ -228,7 +234,22 @@ void ProblemsPanel::showTest() {
     fill(expected, readWindow(base + QStringLiteral(".out"), first, SHOWN), first, line);
     if (t && t->verdict >= 0) fill(actual, t->actual, first, line);
     else clear(actual, tr("(no output)"));
-    if (line) detail->setText(tr("First differing line: %1").arg(line));
+    if (!line || !t->actual.available) return;
+
+    // where the two marked lines part, so that the reader need not hunt for it
+    const Window want = readWindow(base + QStringLiteral(".out"), line, 1);
+    const int at = int(line - first);
+    QString where = tr("First differing line: %1").arg(line);
+    if (!want.lines.isEmpty() && at < t->actual.lines.size()) {
+        const QString &a = want.lines[0], &b = t->actual.lines[at];
+        int column = 0;
+        while (column < a.size() && column < b.size() && a[column] == b[column]) ++column;
+        if (column == a.size() && column == b.size())
+            where += tr(" (looks the same: the line ending differs, or the difference is past the text shown)");
+        else
+            where += tr(", column %1").arg(column + 1);
+    }
+    detail->setText(where);
 }
 
 void ProblemsPanel::serviceError(const QString &message) {
@@ -256,19 +277,21 @@ void ProblemsPanel::feedLine(const QByteArray &bytes) {
         error->hide();
         if (row < 0) return;
         latest.insert(s.problem, id);
-        list->setCurrentRow(row);
-        showProblem();
+        if (list->currentRow() == row) showProblem(0);
+        else list->setCurrentRow(row);  // shows it
         return;
     }
 
     const auto found = submissions.find(id);
     if (found == submissions.end() || found->cancelled) return;
     Submission &s = *found;
+    int pick = -1;  // only a newly failed test moves the selection
     if (m.op == IPC_TEST_DONE) {
         if (m.test > quint32(s.tests.size())) return;
         Test &t = s.tests[int(m.test) - 1];
         t.verdict = m.verdict;
         t.line = m.line;
+        if (m.verdict != IPC_AC) pick = int(m.test) - 1;
         const Problem *p = nullptr;
         for (const Problem &candidate : problems)
             if (candidate.key == s.problem) p = &candidate;
@@ -289,5 +312,6 @@ void ProblemsPanel::feedLine(const QByteArray &bytes) {
     } else {
         return;
     }
-    showProblem();
+    const Problem *p = current();  // an older or another problem's submission is only recorded
+    if (p && p->key == s.problem && latest.value(p->key) == id) showProblem(pick);
 }

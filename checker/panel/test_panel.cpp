@@ -5,6 +5,7 @@
 #include <QListWidget>
 #include <QPlainTextEdit>
 #include <QTableWidget>
+#include <QTextBlock>
 
 #include <sys/stat.h>
 #include <unistd.h>
@@ -58,7 +59,12 @@ private slots:
         write(dir.filePath("other/1.out"), "y\n");
         QVERIFY(QDir().mkpath(run));
     }
-    void cleanupTestCase() { QDir(run).removeRecursively(); }
+    void cleanupTestCase() {
+        QDir(run).removeRecursively();
+        // only if empty: the service test refuses to start while /tmp/sharunner exists
+        QDir().rmdir("/tmp/sharunner/run");
+        QDir().rmdir("/tmp/sharunner");
+    }
 
     void init() {
         for (int i = 1; i <= 3; ++i) QFile::remove(output(i));  // left by an earlier case
@@ -89,7 +95,7 @@ private slots:
         QCOMPARE(text("status"), "Wrong answer: 0 of 3 tests passed");
         QCOMPARE(result(0), "Wrong answer");
         QCOMPARE(result(1), "Not run");
-        QCOMPARE(text("detail"), "First differing line: 2");
+        QCOMPARE(text("detail"), "First differing line: 2, column 1");
         QVERIFY(text("expected").contains(">    2  two"));
         QVERIFY(text("actual").contains(">    2  <i>2</i>"));
     }
@@ -158,6 +164,57 @@ private slots:
         QCOMPARE(panel->findChild<QTableWidget *>("tests")->rowCount(), 3);
         feed(event("TEST", "9|AC|0|-"));
         QCOMPARE(result(0), "Running");
+    }
+
+    void compileErrorReplacesEarlierResults() {
+        feed(event("EVAL", "sum|3"));
+        for (int i = 1; i <= 3; ++i) feed(event("TEST", QString::number(i) + "|AC|0|-"));
+        feed(event("VERDICT", "AC|3/3"));
+        const QString next = QString(32, u'b');
+        feed("EVAL|" + next + "|sum|3");
+        feed("VERDICT|" + next + "|CE|0/0");
+        QCOMPARE(text("status"), "Compile error");
+        QCOMPARE(result(0), "Not run");
+    }
+
+    void programOutputCannotShiftTheMarkedLine() {
+        feed(event("EVAL", "sum|3"));
+        write(output(1), "one\rstill one\xe2\x80\xa9\nbad\n");
+        feed(event("TEST", "1|WA|2|" + output(1)));
+        auto *edit = panel->findChild<QPlainTextEdit *>("actual");
+        QCOMPARE(edit->document()->blockCount(), 2);
+        QCOMPARE(edit->extraSelections().size(), 1);
+        QVERIFY(edit->extraSelections()[0].cursor.block().text().endsWith("bad"));
+    }
+
+    void differenceFarAlongALineIsShown() {
+        const QByteArray same(600, 'x');
+        write(problems.path() + "/sum/1.out", same + "1\n");
+        write(output(1), same + "2\n");
+        feed(event("EVAL", "sum|3"));
+        feed(event("TEST", "1|WA|1|" + output(1)));
+        QVERIFY(text("actual").endsWith("x2"));
+        QCOMPARE(text("detail"), "First differing line: 1, column 601");
+        write(problems.path() + "/sum/1.out", "one\ntwo\nthree\n");
+    }
+
+    void linesThatLookAlikeAreExplained() {
+        write(output(1), "one\ntwo\nthree");
+        feed(event("EVAL", "sum|3"));
+        feed(event("TEST", "1|WA|3|" + output(1)));
+        QVERIFY(text("detail").contains("line ending"));
+    }
+
+    void otherEventsKeepTheSelectedTest() {
+        feed(event("EVAL", "sum|3"));
+        feed(event("TEST", "1|AC|0|-"));
+        feed(event("TEST", "2|AC|0|-"));
+        feed(event("TEST", "3|WA|0|-"));
+        select(0);
+        feed(event("VERDICT", "WA|2/3"));
+        const QString other = QString(32, u'c');
+        feed("EVAL|" + other + "|-|0");
+        QCOMPARE(panel->findChild<QTableWidget *>("tests")->currentRow(), 0);
     }
 
     void compileErrorWithoutProblem() {

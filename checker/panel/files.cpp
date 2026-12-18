@@ -12,7 +12,19 @@ using namespace std;
 
 namespace {
 const qint64 CAP = 16 << 20;  // the comparator's limit (sha_compare.c)
-const int LINE_CAP = 200;     // bytes of one line that are shown
+const int LINE_CAP = 4096;    // bytes of one line that are shown
+
+// Program output is untrusted: nothing in it may start a new line in the display.
+QString visible(const QByteArray &bytes) {
+    QString text = QString::fromUtf8(bytes);
+    for (QChar &c : text) {
+        const ushort u = c.unicode();
+        if (u < 0x20 && u != '\t') c = QChar(0x2400 + u);  // the control picture for it
+        else if (u == 0x7f || u == 0x85 || u == 0x2028 || u == 0x2029 || u == 0xfdd0 || u == 0xfdd1)
+            c = QChar(0xfffd);
+    }
+    return text;
+}
 }
 
 Window readWindow(const QString &path, quint32 first, int count) {
@@ -34,7 +46,7 @@ Window readWindow(const QString &path, quint32 first, int count) {
     bool pending = false, cut = false;
     const auto take = [&] {
         if (number >= first && out.lines.size() < count)
-            out.lines << QString::fromUtf8(line) + (cut ? QStringLiteral(" ...") : QString());
+            out.lines << visible(line) + (cut ? QStringLiteral(" ...") : QString());
         line.clear();
         pending = cut = false;
         ++number;

@@ -57,7 +57,7 @@ if(BUILD_TESTING)
   add_test(NAME service
     COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_service.py
             $<TARGET_FILE:sharunner-checker> $<TARGET_FILE:sha-compare>)
-  set_tests_properties(service PROPERTIES TIMEOUT 120)
+  set_tests_properties(service PROPERTIES TIMEOUT 120 RESOURCE_LOCK sharunner)
 endif()
 
 add_subdirectory(panel)

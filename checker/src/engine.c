@@ -117,11 +117,12 @@ static void compiled(engine *g, const ipc_msg *m) {
     e->compile = m->compile;
     strcpy(e->bin, m->path);
 
+    /* looked up even for a compile error, so the GUI can say which problem it was */
+    if (g->lookup(g->ctx, e->id, &e->problem) != 0) e->problem.total = 0;
+
     if (m->compile == IPC_COMPILE_CE) decide(e, IPC_CE);
-    else if (g->lookup(g->ctx, e->id, &e->problem) != 0 || e->problem.total == 0) {
-        e->problem.total = 0;
-        decide(e, IPC_IE);
-    } else if (g->runner_down) decide(e, IPC_IE);
+    else if (e->problem.total == 0) decide(e, IPC_IE);
+    else if (g->runner_down) decide(e, IPC_IE);
     else next_test(e);
 }
 
@@ -254,7 +255,8 @@ int engine_pop(engine *g, ipc_msg *out) {
             out->op = IPC_VERDICT;
             out->verdict = e->verdict;
             out->passed = e->passed;
-            out->total = e->problem.total;
+            /* a compile error is decided before any test is planned: 0/0 */
+            out->total = e->verdict == IPC_CE ? 0 : e->problem.total;
             return gui ? ENGINE_TO_GUI : 1;
         } else if (e->send_release) {
             e->send_release = 0;

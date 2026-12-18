@@ -26,5 +26,5 @@ if(BUILD_TESTING AND Qt6Test_FOUND)
   add_executable(test_panel test_panel.cpp)
   target_link_libraries(test_panel PRIVATE problems_panel Qt6::Test)
   add_test(NAME panel COMMAND test_panel)
-  set_tests_properties(panel PROPERTIES TIMEOUT 60 ENVIRONMENT QT_QPA_PLATFORM=offscreen)
+  set_tests_properties(panel PROPERTIES TIMEOUT 60 RESOURCE_LOCK sharunner ENVIRONMENT "QT_QPA_PLATFORM=offscreen;TSAN_OPTIONS=report_thread_leaks=0")  # Qt Test never joins its watchdog thread
 endif()

@@ -39,7 +39,8 @@ private:
         bool cancelled = false;
     };
 
-    void showProblem();
+    void showProblem(int pick);  // the test to select, or -1 to keep the selection
+    int firstFailure() const;
     void showTest();
     const Problem *current() const;
     const Submission *shown() const;
