@@ -293,7 +293,10 @@ static int stage_submission(const char *id, const char *problem,
         return -1;
     }
 
-    snprintf(staged_src, cap, "%s/source", stage_dir);
+    if (snprintf(staged_src, cap, "%s/source", stage_dir) >= (int)cap) {
+        close(in_fd);
+        return -1;
+    }
     int out_fd = open(staged_src, O_WRONLY | O_CREAT | O_TRUNC, 0644);
     if (out_fd < 0) {
         close(in_fd);

@@ -1,5 +1,6 @@
 #include "score.h"
 
+#undef NDEBUG /* these tests are the checks; keep assert active in Release */
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
