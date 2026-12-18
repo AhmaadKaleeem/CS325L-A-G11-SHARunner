@@ -1,0 +1,3 @@
+# Patches must keep LF endings or git apply fails.
+*.patch text eol=lf
+*.py text eol=lf
