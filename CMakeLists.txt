@@ -67,6 +67,12 @@ foreach(suite m1m2_limits m1m2_pipes m1m2_frames m3m4_signals m3m4_threads m3m4_
     set_tests_properties(runner_${suite} PROPERTIES TIMEOUT 300
         ENVIRONMENT "RUNNER=$<TARGET_FILE:sharunner-runner>")
 endforeach()
+# Fault injection: disk, descriptor and process limits, bad paths, signals, clock jumps.
+foreach(suite resource fs signal program)
+    add_test(NAME runner_fault_${suite} COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/tests/runner/fault/${suite}_fault_test.py)
+    set_tests_properties(runner_fault_${suite} PROPERTIES TIMEOUT 900 RUN_SERIAL TRUE
+        ENVIRONMENT "RUNNER=$<TARGET_FILE:sharunner-runner>")
+endforeach()
 add_test(NAME runner_adversarial_slow COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/tests/runner/adversarial/protocol_test.py Backpressure)
 set_tests_properties(runner_adversarial_slow PROPERTIES TIMEOUT 300 LABELS slow
     ENVIRONMENT "RUNNER=$<TARGET_FILE:sharunner-runner>;ADVERSARIAL_SLOW=1")
