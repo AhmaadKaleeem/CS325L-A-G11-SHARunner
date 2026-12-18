@@ -1,0 +1,255 @@
+diff --git a/Makefile b/Makefile
+index a26f3db..cc01158 100644
+--- a/Makefile
++++ b/Makefile
+@@ -65,6 +65,12 @@ DETFLAGS = -ffile-prefix-map=$(CURDIR)=.
+ 
+ CFLAGS = -Wall -Werror -Wno-unknown-attributes -O -fno-omit-frame-pointer -ggdb -gdwarf-2
+ CFLAGS += $(DETFLAGS)
++ifeq ($(RUNQ_VERIFY),1)
++ifneq ($(CPUS),1)
++$(error RUNQ_VERIFY requires CPUS=1)
++endif
++CFLAGS += -DRUNQ_VERIFY
++endif
+ CFLAGS += -march=rv64gc
+ CFLAGS += -std=gnu99
+ CFLAGS += -MD
+@@ -141,6 +147,7 @@ UPROGS=\
+ 	$U/_ls\
+ 	$U/_mkdir\
+ 	$U/_rm\
++	$U/_runqtest\
+ 	$U/_sh\
+ 	$U/_stressfs\
+ 	$U/_usertests\
+diff --git a/kernel/defs.h b/kernel/defs.h
+index 0ae6896..2f911a7 100644
+--- a/kernel/defs.h
++++ b/kernel/defs.h
+@@ -100,6 +100,7 @@ void            userinit(void);
+ int             kwait(uint64);
+ void            wakeup(void*);
+ void            yield(void);
++int             getrunnablecount(void);
+ int             either_copyout(int user_dst, uint64 dst, void *src, uint64 len);
+ int             either_copyin(void *dst, int user_src, uint64 src, uint64 len);
+ void            procdump(void);
+diff --git a/kernel/proc.c b/kernel/proc.c
+index 31f23a3..d0344c7 100644
+--- a/kernel/proc.c
++++ b/kernel/proc.c
+@@ -10,6 +10,38 @@ struct cpu cpus[NCPU];
+ 
+ struct proc proc[NPROC];
+ 
++static volatile int runnable_count = 0;
++
++static void
++set_proc_state(struct proc *p, enum procstate next)
++{
++  if(p->state != RUNNABLE && next == RUNNABLE)
++    __atomic_add_fetch(&runnable_count, 1, __ATOMIC_SEQ_CST);
++  else if(p->state == RUNNABLE && next != RUNNABLE)
++    __atomic_sub_fetch(&runnable_count, 1, __ATOMIC_SEQ_CST);
++  p->state = next;
++}
++
++int
++getrunnablecount(void)
++{
++#ifdef RUNQ_VERIFY
++  // In the single-hart verification build, interrupts are the only way to
++  // switch processes during this snapshot. Keep the scan and count together.
++  push_off();
++  int scanned = 0;
++  for(struct proc *p = proc; p < &proc[NPROC]; p++)
++    if(p->state == RUNNABLE)
++      scanned++;
++  int recorded = __atomic_load_n(&runnable_count, __ATOMIC_SEQ_CST);
++  pop_off();
++  return recorded == scanned ? recorded : -1;
++#else
++  return __atomic_load_n(&runnable_count, __ATOMIC_SEQ_CST);
++#endif
++}
++
++
+ struct proc *initproc;
+ 
+ int nextpid = 1;
+@@ -225,7 +257,7 @@ userinit(void)
+ 
+   p->cwd = namei("/");
+ 
+-  p->state = RUNNABLE;
++  set_proc_state(p, RUNNABLE);
+ 
+   release(&p->lock);
+ }
+@@ -298,7 +330,7 @@ kfork(void)
+   release(&wait_lock);
+ 
+   acquire(&np->lock);
+-  np->state = RUNNABLE;
++  set_proc_state(np, RUNNABLE);
+   release(&np->lock);
+ 
+   return pid;
+@@ -448,7 +480,7 @@ scheduler(void)
+         // Switch to chosen process.  It is the process's job
+         // to release its lock and then reacquire it
+         // before jumping back to us.
+-        p->state = RUNNING;
++        set_proc_state(p, RUNNING);
+         c->proc = p;
+         swtch(&c->context, &p->context);
+ 
+@@ -502,7 +534,7 @@ yield(void)
+ {
+   struct proc *p = myproc();
+   acquire(&p->lock);
+-  p->state = RUNNABLE;
++  set_proc_state(p, RUNNABLE);
+   sched();
+   release(&p->lock);
+ }
+@@ -587,7 +619,7 @@ wakeup(void *chan)
+       // If this waiting process has gotten so far as to actually
+       // go to sleep, also set it back to RUNNING.
+       if (p->state == SLEEPING) {
+-        p->state = RUNNABLE;
++        set_proc_state(p, RUNNABLE);
+       }
+     }
+     release(&p->lock);
+@@ -611,7 +643,7 @@ kkill(int pid)
+       p->killed = 1;
+       if (p->state == SLEEPING) {
+         // Wake process from sleep().
+-        p->state = RUNNABLE;
++        set_proc_state(p, RUNNABLE);
+       }
+       release(&p->lock);
+       return 0;
+diff --git a/kernel/syscall.c b/kernel/syscall.c
+index 1800f20..c468331 100644
+--- a/kernel/syscall.c
++++ b/kernel/syscall.c
+@@ -103,6 +103,7 @@ extern uint64 sys_link(void);
+ extern uint64 sys_mkdir(void);
+ extern uint64 sys_close(void);
+ extern uint64 sys_sync(void);
++extern uint64 sys_getrunnablecount(void);
+ 
+ // An array mapping syscall numbers from syscall.h
+ // to the function that handles the system call.
+@@ -130,6 +131,7 @@ static uint64 (*syscalls[])(void) = {
+   [SYS_mkdir]   = sys_mkdir,
+   [SYS_close]   = sys_close,
+   [SYS_sync]    = sys_sync,
++  [SYS_getrunnablecount] = sys_getrunnablecount,
+   // clang-format on
+ };
+ 
+diff --git a/kernel/syscall.h b/kernel/syscall.h
+index 5a4a39f..49bd904 100644
+--- a/kernel/syscall.h
++++ b/kernel/syscall.h
+@@ -21,3 +21,4 @@
+ #define SYS_mkdir  20
+ #define SYS_close  21
+ #define SYS_sync   22
++#define SYS_getrunnablecount 25
+diff --git a/kernel/sysproc.c b/kernel/sysproc.c
+index cd25557..7aaafc0 100644
+--- a/kernel/sysproc.c
++++ b/kernel/sysproc.c
+@@ -110,3 +110,9 @@ sys_uptime(void)
+   release(&tickslock);
+   return xticks;
+ }
++
++uint64
++sys_getrunnablecount(void)
++{
++  return getrunnablecount();
++}
+diff --git a/user/runqtest.c b/user/runqtest.c
+new file mode 100644
+index 0000000..0fd8dd4
+--- /dev/null
++++ b/user/runqtest.c
+@@ -0,0 +1,51 @@
++// runqtest: verify getrunnablecount() with quiescent and busy children.
++#include "kernel/types.h"
++#include "user/user.h"
++
++int
++main(void)
++{
++  int pids[4];
++  int q0 = getrunnablecount();
++  if(q0 < 0){
++    printf("runqtest: FAIL negative count %d\n", q0);
++    exit(1);
++  }
++
++  for(int i = 0; i < 4; i++){
++    int pid = fork();
++    if(pid < 0){
++      printf("runqtest: FAIL fork\n");
++      exit(1);
++    }
++    if(pid == 0){
++      for(;;){
++      }
++    }
++    pids[i] = pid;
++  }
++
++  pause(2);
++  int busy = getrunnablecount();
++  if(busy < 0 || busy > 4 + q0){
++    printf("runqtest: FAIL busy=%d q0=%d\n", busy, q0);
++    exit(1);
++  }
++
++  for(int i = 0; i < 4; i++){
++    kill(pids[i]);
++    wait(0);
++  }
++
++  int q1 = getrunnablecount();
++  if(q1 != q0){
++    printf("runqtest: FAIL q1=%d q0=%d\n", q1, q0);
++    exit(1);
++  }
++
++#ifdef RUNQ_VERIFY
++  printf("runqtest: process-table scan matched with four busy children\n");
++#endif
++  printf("runqtest: OK\n");
++  exit(0);
++}
+diff --git a/user/user.h b/user/user.h
+index 29aad59..7ba9938 100644
+--- a/user/user.h
++++ b/user/user.h
+@@ -25,6 +25,7 @@ char *sys_sbrk(int, int);
+ int pause(int);
+ int uptime(void);
+ int sync(void);
++int getrunnablecount(void);
+ 
+ // ulib.c
+ int stat(const char *, struct stat *);
+diff --git a/user/usys.pl b/user/usys.pl
+index 4d054e8..fbb2639 100755
+--- a/user/usys.pl
++++ b/user/usys.pl
+@@ -43,3 +43,4 @@ entry("sbrk");
+ entry("pause");
+ entry("uptime");
+ entry("sync");
++entry("getrunnablecount");

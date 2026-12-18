@@ -4,14 +4,14 @@ A Linux desktop online judge for programming practice, automated code evaluation
 
 SHA Runner compiles and runs C, C++ and Python submissions under controlled limits, judges them against hidden test cases, and ranks contestants on a live scoreboard. It runs entirely on one machine. No server, account or network connection is needed.
 
-> **Status: design complete, implementation starting.** The architecture, wire protocol, state machines and test contracts are written and versioned in this repository. Application code and installable builds do not exist yet. See the [roadmap](docs/roadmap.md).
+> **Status: working Linux desktop integration under verification.** This checkout contains the Runner, Checker, Contest and Qt shell. See the [G11 traceability table](docs/academic/requirements-traceability.md) and [test evidence](docs/testing.md) for coverage and open acceptance checks.
 
 ## What it does
 
 - **Practice mode.** Write code in the editor, supply your own input and see output, CPU time and peak memory.
 - **Contest mode.** Submit against hidden test cases. Each submission gets its own isolated workspace, and results are compared with the expected output.
 - **Clear verdicts.** AC, WA, TLE, MLE, RE and CE for the program, and IE when the judge itself fails. Late, Cancelled and Interrupted submissions are reported separately and never score.
-- **Resource control.** CPU time, memory and process-count limits per run. TLE is decided by CPU time, so a busy machine gives no false TLE. An elapsed-time limit of `2 × limit + 1 s` stops programs that sleep. A refused allocation gives MLE.
+- **Resource control.** The Runner measures CPU time and resident memory. An elapsed-time guard also stops sleeping or blocked programs. Linux's task limit applies to the user account. See [limit policy](docs/process-management.md) for measurements and known limits.
 - **Concurrent judging.** Two execution slots run submissions in parallel while the rest queue.
 - **Live scoreboard.** ICPC-style ranking by problems solved, then penalty time, updated as verdicts arrive.
 - **Cancel and Clean Kill.** Stop a queued or running submission. The runner terminates the whole process group, escalates to a forced kill after a 500 ms grace period, and reports how many processes were cleaned up.
@@ -47,10 +47,20 @@ Read the full design in [architecture](docs/architecture.md).
 ## Requirements
 
 - Linux with POSIX process, signal and FIFO support
-- Qt desktop toolkit and a C/C++ toolchain, with versions to be pinned before the first release
-- A C/C++ compiler and a Python interpreter on the judging machine, for the languages you want to judge
+- CMake 3.20+, a C11 and C++17 toolchain, and Python 3
+- Qt 6 Widgets and Qt Test for the desktop application and its tests
+- An unprivileged Linux user and a kernel that supports the Runner's Linux process and file APIs
 
-Exact versions and the build command are tracked in the [decision register](docs/decisions.md) and will be published with the first build.
+From the repository root in Linux or WSL Ubuntu:
+
+```sh
+cmake -S . -B build
+cmake --build build -j4
+ctest --test-dir build --output-on-failure
+./build/sharunner-gui ./checker/problems
+```
+
+Builds without Qt provide the command-line services. Stop any running judge session before running tests that use `/tmp/sharunner`. Use [the integration commands](docs/testing.md) to test only the service boundaries.
 
 ## Documentation
 

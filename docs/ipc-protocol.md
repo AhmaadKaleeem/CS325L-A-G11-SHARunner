@@ -35,6 +35,10 @@ This proposed interface uses LF-delimited frames on QProcess stdin (commands) an
 | Service → GUI | `READY\|session`, `STOPPED\|session` | Session endpoints and workers available or shutdown completed |
 | GUI → service | `SERVICE_DOWN\|session\|runner/checker/contest\|exit/start/timeout/protocol` | One peer failure per service generation |
 | GUI → Contest | `START\|session` | Open admission once all services are ready |
+| GUI → Contest | `SUBMIT\|team\|problem\|lang\|source_path` | Proposed (DEC-15). Submit a solution file for staging and judging |
+| Contest → GUI | `SUB_STATUS\|id\|team\|problem\|lang\|state\|verdict\|passed/total` | Proposed (DEC-15). Report submission state and verdict to the history table |
+| Contest → GUI | `SCORE_ROW\|rank\|team\|solved\|penalty\|last_ac_ms\|probs`, `SCORE_END\|count` | Proposed (DEC-15). Publish updated standings rows from `sha-score` |
+| Contest → GUI | `CONTEST_TIME\|elapsed_ms\|duration_ms` | Proposed (DEC-15). Report contest clock progress on `SIGALRM` ticks |
 | GUI → Contest | `CANCEL\|id\|request` | Request judged submission cancellation |
 | GUI → Runner | `CANCEL\|id\|request`, `CUSTOM\|id\|lang\|src_path\|in_path\|tl_ms\|ml_kb` | Direct custom run control; relayed judged cancellation only after Contest accepts |
 | GUI → Checker | `CANCEL\|id\|request` | Suppress future scheduling, comparison and verdicts |

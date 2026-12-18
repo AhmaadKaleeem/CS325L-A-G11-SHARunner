@@ -54,23 +54,36 @@ The Contest owns the durable record. It must retry after `IE`. The Runner keeps 
 
 ## Maintainability
 
+Start with the root build in [Testing](testing.md#integrated-build). It builds the services next to `sharunner-gui` and registers both integration suites. Standalone service builds remain available for local debugging.
+
+The 200-submission Runner–Checker burst returned the expected verdict once for every submission. It took 35.1 seconds in WSL, at 5.7 submissions/s. Observed FIFO verdict latency was 28.4 s at p50 and 34.8 s at p95. End-of-run descriptor counts were 17 for Runner and 8 for Checker. This burst used a harness for Contest and GUI and ran on a host with concurrent build activity.
+
+A second WSL run drove three batches of 100 through Contest, Runner, Checker, and Scorer in one session. All 300 unique submissions returned the expected verdict within 5.91 seconds. The workload included 102 AC, 99 WA, and 99 CE submissions with two tests per problem. Batch p95 latency ranged from 1.94 to 1.97 seconds. The harness drained the service pipes in place of Qt. Sampled peak RSS was 4.8 MiB for Runner, 6.1 MiB for Checker, and 4.8 MiB for Contest. Their sampled peak descriptor counts were 123, 10, and 9.
+
+Use these findings to prioritize the next changes:
+
+1. Verify overload end to end through Contest and the GUI. Track queue depth, p95 latency, peak RSS, descriptors, and workspace size throughout the run. Test repeated batches in one session to expose growth.
+2. Bound retention of completed Checker evaluations. `checker/src/engine.c` holds a session-long list and scans it by submission ID. Preserve duplicate verdict suppression when reclaiming records.
+3. Move CPU and output supervision apart from launch setup and cleanup in `src/runner/execute.cpp`. Keep FIFO dispatch and submission policy separate in `src/runner/ipc.cpp`. Test changes through existing service interfaces.
+4. Finish shared codec use at the service boundaries. Compare accepted frame sets and failure handling before replacing any local parser.
+
 Measured on the source in `src/runner`:
 
 | File | Lines | Note |
 |---|---|---|
-| `execute.cpp` | about 560 | `execute()` is one function of about 140 lines. It starts, supervises and reaps one child. |
-| `ipc.cpp` | about 495 | Mixes frame parsing, the job queue, the compile step and the result writer. |
+| `execute.cpp` | about 660 | Combines launch, child supervision, resource accounting and cleanup. |
+| `ipc.cpp` | about 650 | Mixes frame parsing, the job queue, the compile step and the result writer. |
 | `job_pool.cpp` | about 250 | 18 functions, longest 34 lines. |
 | `resource_monitor.cpp` | about 240 | 10 functions, longest 44 lines. |
 | Others | under 165 | Small and single-purpose. |
 
-Strengths: one header and one source per responsibility, no global state outside `ipc.cpp`, comments that give the reason, and a test for each module. Docs list every wire frame and state.
+Strengths: focused modules for the job pool and resource monitor, explicit service entry points, and tests at the process and protocol boundaries. The docs list the shared wire frames and state transitions.
 
 Weaknesses, in order of cost:
 
 1. `execute()` and `ipc.cpp` are too large. A new developer must read 140 lines to change one step. Split `execute()` into spawn, supervise and collect steps. Split `ipc.cpp` into `frames`, `submission` and `service`.
 2. The wire format is documented but not enforced by one schema. Each side parses text by hand.
-3. Tests rely on timing (50 ms sample, 500 ms grace). Run the gate script on a loaded host to find flaky ones.
+3. Tests rely on timing (50 ms sample, 500 ms grace). Run the timing-sensitive suites serially on a quiet host. Run the load scenarios separately to measure behavior under contention.
 
 Do these splits as their own commits, with the tests green before and after. Do not mix them with behaviour changes.
 

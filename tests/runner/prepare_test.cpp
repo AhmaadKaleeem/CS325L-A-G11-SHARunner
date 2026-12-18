@@ -41,7 +41,7 @@ static string read_file(const string& path) {
 
 // Prepares and runs one program. Returns the outcome and sets the output.
 static string judge(const char* lang, const char* source, string& output) {
-    Prepared p = prepare(new_id(), lang, write_source(source));
+    Prepared p = prepare(new_id(), lang, write_source(source), tmp);
     if (!p.ok) {
         string verdict = p.internal_error ? "IE" : "CE";
         if (verdict == "CE") assert(!read_file(p.diag_path).empty());
@@ -114,11 +114,11 @@ int main() {
 
     // A used id is refused. The workspace is private.
     const string id = new_id();
-    Prepared first = prepare(id, "python", source);
+    Prepared first = prepare(id, "python", source, tmp);
     struct stat info{};
     assert(first.ok && stat(first.dir.c_str(), &info) == 0 && (info.st_mode & 0777) == 0700);
-    assert(first.dir == "/tmp/sharunner/run/" + id);
-    assert(prepare(id, "python", source).internal_error);
+    assert(first.dir == tmp + "/run/" + id);
+    assert(prepare(id, "python", source, tmp).internal_error);
     fs::remove_all(first.dir);
 
     // A root that is a symlink, or that other users can write, is refused.

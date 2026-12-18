@@ -23,6 +23,8 @@ GUI owns one session under the required `/tmp/sharunner/` root. An app-owned dir
 
 ## Startup, shutdown and failure
 
+The Qt supervisor claims a fresh session directory with an exclusive `mkdir`. A second launch must leave an existing directory intact. Contest saves the final standings after both worker threads join. Qt passes a session-specific file in its application data directory, so FIFO cleanup does not remove the saved standings.
+
 1. GUI claims the session, creates FIFOs, launches each service with the same session token in its startup arguments and waits for READY from all three. Contest opens admission only after GUI confirms readiness. Use `START|session` from GUI to Contest. A startup deadline turns failure into coordinated cleanup.
 2. On Ctrl+C, GUI switches admission off and sends SIGINT to the three services. Signals set flags. Keep IPC and GUI event processing active through shutdown. Contest freezes admissions and saves committed standings. Checker stops dispatch, resolves cancellation, and waits for `active_cmp == 0`. Runner stops accepting work, cancels queued/running executions, drains the reaper, and joins its monitor. Contest also reaps scorer and joins both threads.
 3. A service sends STOPPED when its own cleanup completes and then exits. GUI waits asynchronously for all exits before unlinking the four FIFOs and releasing the session. Use a bounded escalation policy under DEC-14. A forced stop records incomplete cleanup and retains evidence. Scorer replacement is internal to Contest.
