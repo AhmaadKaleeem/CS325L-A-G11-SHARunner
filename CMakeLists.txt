@@ -61,6 +61,12 @@ set_tests_properties(runner_limits PROPERTIES TIMEOUT 120
 add_test(NAME runner_custom COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/tests/runner/adversarial/custom_test.py)
 set_tests_properties(runner_custom PROPERTIES TIMEOUT 120
     ENVIRONMENT "RUNNER=$<TARGET_FILE:sharunner-runner>")
+# Audit suites for M1 to M5 and the custom run path. Each file is one unittest module.
+foreach(suite m1m2_limits m1m2_pipes m1m2_frames m3m4_signals m3m4_threads m3m4_deadline m5_slots m5_cancel custom_extra)
+    add_test(NAME runner_${suite} COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/tests/runner/adversarial/${suite}_test.py)
+    set_tests_properties(runner_${suite} PROPERTIES TIMEOUT 300
+        ENVIRONMENT "RUNNER=$<TARGET_FILE:sharunner-runner>")
+endforeach()
 add_test(NAME runner_adversarial_slow COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/tests/runner/adversarial/protocol_test.py Backpressure)
 set_tests_properties(runner_adversarial_slow PROPERTIES TIMEOUT 300 LABELS slow
     ENVIRONMENT "RUNNER=$<TARGET_FILE:sharunner-runner>;ADVERSARIAL_SLOW=1")
@@ -88,6 +94,13 @@ if(Qt6_FOUND)
     target_link_libraries(runcode_integration_test runcode Qt6::Test)
     add_test(NAME runcode_integration COMMAND runcode_integration_test)
     set_tests_properties(runcode_integration PROPERTIES TIMEOUT 120
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;RUNNER=$<TARGET_FILE:sharunner-runner>")
+
+    # Extra panel tests: big output, hostile frames, stale ids, double clicks.
+    add_executable(runcode_extra_test tests/gui/runcode_extra_test.cpp)
+    target_link_libraries(runcode_extra_test runcode Qt6::Test)
+    add_test(NAME runcode_extra COMMAND runcode_extra_test)
+    set_tests_properties(runcode_extra PROPERTIES TIMEOUT 180
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;RUNNER=$<TARGET_FILE:sharunner-runner>")
 else()
     message(STATUS "Qt 6 not found: the Run Code panel is not built")
