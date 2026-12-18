@@ -22,6 +22,8 @@ Runner control on stdin and stdout (only when stdin is a pipe): `CANCEL|id|reque
 - `bin_path` is the prepared artifact for OK and `-` for CE. `ms` is captured CPU time and `kb` is reported peak RSS, never wall time or virtual size. `out_path` is a completed artifact or `-` when no output is available. `passed/total` counts successful comparisons and the full planned inventory, with `0/0` allowed before discovery (e.g. early CE or IE). Validate `0 ≤ passed ≤ total`.
 - Proposed `exit` values within the existing field are `EXIT:n`, `SIG:n`, `TLE`, `MLE` or `IE`. `EXIT:0` is eligible for comparison. Nonzero exit and unexpected signals map to RE. Managed cancellation uses the control path. Reason and timing evidence belong to Runner.
 - Checker issues one outstanding RUN per submission. There is one attempt per ordinal, no automatic retries. The execution identifier is the tuple `(session,id,test)`. A custom execution uses `test=0` only on control messages. Duplicate messages do not create new work or score events. The Runner drops conflicting duplicates and keeps the first request.
+- Proposed ranges: a frame is at most 4095 bytes including LF. `EXIT:n` takes 0–255 and `SIG:n` takes 1–64. Integers are unsigned 32-bit.
+- Proposed path alphabet: `A–Z a–z 0–9 . _ - /`, under `/tmp/sharunner/`, with no empty, `.` or `..` segment. `src_path` sits in `stage/<id>/`, `bin_path`, `out_path` and diagnostics in `run/<id>/`, and judged `in_path` in `tests/`. Custom-run source and input roots are not yet fixed.
 - Pass artifacts by the allowed paths in [integration](integration-contracts.md). Keep source, test bytes and program output off FIFO messages. A partial record is invalid when its session ends.
 
 ## GUI and QProcess control
@@ -43,6 +45,9 @@ This proposed interface uses LF-delimited frames on QProcess stdin (commands) an
 | Runner → GUI | `CUSTOM_RESULT\|id\|exit\|ms\|kb\|out_path`, `CUSTOM_CE\|id\|diagnostics_path` | Custom completion or preparation diagnostics |
 | Checker → GUI | `QUEUE_STATUS\|pending\|active` | Queue counts reported by dispatcher after SIGUSR1 |
 | Checker → GUI | `RELEASE\|id` | Comparisons ended and Checker has closed Runner artifacts |
+| Checker → GUI | `EVAL\|id\|problem\|total` | An evaluation exists. `problem` is `-` with total 0 when none was resolved (CE, unknown problem) |
+| Checker → GUI | `TEST\|id\|test\|AC/WA/TLE/MLE/RE/IE\|line\|out_path` | One test decided, sent before `RELEASE`. `line` is the first differing line of a WA. For hidden tests `line` is 0 and `out_path` is `-` |
+| Checker → GUI | `VERDICT\|id\|verdict\|passed/total` | Copy of the Contest verdict, sent after it and before `RELEASE` |
 | GUI → Runner | `RELEASE\|id` | Relay after Checker RELEASE or STOPPED and GUI consumption, or after trusted Checker exit and GUI consumption |
 
 On accepted judged cancellation GUI immediately relays to both Checker and Runner and tracks their independent acknowledgments and cleanup. The route never waits for a detached comparator before requesting OS termination. The terminal race rule lives in [state machines](state-machines.md). Remaining panel display payloads and scorer report encoding are open under DEC-15. No new FIFO is proposed.
@@ -56,3 +61,5 @@ The Runner sends `CUSTOM_COMPILED|id` after a compile succeeds and before the pr
 ### Output limit
 
 A custom program can write 8 MiB (8,388,608 bytes) at most. When it writes more, the Runner stops it and keeps the first 8 MiB in the output file. The Runner then sends `CUSTOM_RESULT|id|OLE|ms|kb|out_path`. The result code `OLE` means output limit exceeded. A judged run (`RUN`, `RES`) does not change. A judged program that writes more than 8 MiB still gets `IE` and no output file.
+
+Panel rules (proposed, DEC-16). The GUI must read Checker's stdout continuously, since a full pipe stops the Checker. It reads a sample's `out_path` while handling `TEST`, before relaying `RELEASE`; it follows no link and reads only a regular file. After Cancel no `EVAL`, `TEST` or `VERDICT` is queued for the id, but lines already queued may still arrive and the GUI ignores them. Hiding hidden tests is display policy, not isolation: a submitted program runs as the same user and can read the published tests and print them during a sample test, or overwrite a sample's output while a later test runs.
