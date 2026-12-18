@@ -38,6 +38,7 @@ static const struct {
     [IPC_CLEANUP] = {"CLEANUP", ON(RUNNER_TO_GUI), {F_ID, F_TEST_ANY, F_CLEANUP, F_REAPED, F_REMAINING}},
     [IPC_CUSTOM_RESULT] = {"CUSTOM_RESULT", ON(RUNNER_TO_GUI), {F_ID, F_EXIT, F_MS, F_KB, F_OUT}},
     [IPC_CUSTOM_CE] = {"CUSTOM_CE", ON(RUNNER_TO_GUI), {F_ID, F_DIAG}},
+    [IPC_CUSTOM_COMPILED] = {"CUSTOM_COMPILED", ON(RUNNER_TO_GUI), {F_ID}},
     [IPC_QUEUE_STATUS] = {"QUEUE_STATUS", ON(CHECKER_TO_GUI), {F_PENDING, F_ACTIVE}},
     [IPC_RELEASE] = {"RELEASE", ON(CHECKER_TO_GUI) | ON(GUI_TO_RUNNER), {F_ID}},
     [IPC_EVAL] = {"EVAL", ON(CHECKER_TO_GUI), {F_ID, F_KEY, F_TOTAL}},
@@ -115,6 +116,7 @@ static int read_exit(text t, ipc_msg *m) {
     if (is_word(t, "TLE")) m->exit_kind = IPC_EXIT_TLE;
     else if (is_word(t, "MLE")) m->exit_kind = IPC_EXIT_MLE;
     else if (is_word(t, "IE")) m->exit_kind = IPC_EXIT_IE;
+    else if (m->op == IPC_CUSTOM_RESULT && is_word(t, "OLE")) m->exit_kind = IPC_EXIT_OLE;
     else if (t.n > 5 && memcmp(t.s, "EXIT:", 5) == 0) {
         num.s += 5, num.n -= 5;
         m->exit_kind = IPC_EXIT_CODE;
@@ -267,7 +269,7 @@ static size_t write_field(field f, const ipc_msg *m, char *buf, size_t n, size_t
         else
             snprintf(num, sizeof num, "%s",
                      m->exit_kind == IPC_EXIT_TLE ? "TLE" : m->exit_kind == IPC_EXIT_MLE ? "MLE"
-                     : m->exit_kind == IPC_EXIT_IE ? "IE" : "?");
+                     : m->exit_kind == IPC_EXIT_IE ? "IE" : m->exit_kind == IPC_EXIT_OLE ? "OLE" : "?");
         s = num;
         break;
     case F_RATIO:

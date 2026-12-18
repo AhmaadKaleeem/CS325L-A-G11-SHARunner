@@ -40,6 +40,8 @@ static const struct { ipc_channel ch; const char *line; } valid[] = {
     {IPC_RUNNER_TO_GUI, "LIMIT|" A "|0|TLE"},
     {IPC_RUNNER_TO_GUI, "CUSTOM_RESULT|" A "|EXIT:1|5|900|-"},
     {IPC_RUNNER_TO_GUI, "CUSTOM_CE|" A "|" ROOT "run/" A "/diag.txt"},
+    {IPC_RUNNER_TO_GUI, "CUSTOM_COMPILED|" A},
+    {IPC_RUNNER_TO_GUI, "CUSTOM_RESULT|" A "|OLE|900|4096|-"},
     {IPC_CHECKER_TO_GUI, "QUEUE_STATUS|0|1"},
     {IPC_CHECKER_TO_GUI, "RELEASE|" A},
     {IPC_GUI_TO_RUNNER, "RELEASE|" A},
@@ -47,6 +49,7 @@ static const struct { ipc_channel ch; const char *line; } valid[] = {
 
 static const struct { ipc_channel ch; const char *line; ipc_err err; } invalid[] = {
     {IPC_CHECKER_TO_RUNNER, "NOPE|" A, IPC_ERR_OPCODE},
+    {IPC_RUNNER_TO_CHECKER, "RES|" A "|1|OLE|5|900|-", IPC_ERR_VALUE},
     {IPC_CHECKER_TO_RUNNER, "VERDICT|" A "|AC|1/1", IPC_ERR_CHANNEL},
     {IPC_CHECKER_TO_RUNNER, "RUN|" A "|1", IPC_ERR_FIELDS},
     {IPC_CHECKER_TO_RUNNER, "RUN|" A "|1|" ROOT "tests/x|y", IPC_ERR_FIELDS},
