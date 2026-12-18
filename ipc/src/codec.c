@@ -14,7 +14,7 @@ typedef enum {
     F_LANG, F_COMPILE, F_VERDICT, F_KIND, F_ROLE, F_REASON, F_ACK, F_CLEANUP,
     F_EXIT, F_RATIO,
     F_TEST, F_TEST_ANY, F_TL, F_ML, F_MS, F_KB, F_REAPED, F_REMAINING, F_PENDING, F_ACTIVE,
-    F_SRC, F_BIN, F_OUT, F_IN, F_DIAG, F_CSRC, F_CIN
+    F_SRC, F_BIN, F_OUT, F_IN, F_DIAG, F_CSRC, F_CIN, F_KEY, F_TOTAL, F_LINE
 } field;
 
 static const struct {
@@ -26,7 +26,7 @@ static const struct {
     [IPC_COMPILED] = {"COMPILED", ON(RUNNER_TO_CHECKER), {F_ID, F_COMPILE, F_BIN}},
     [IPC_RES] = {"RES", ON(RUNNER_TO_CHECKER), {F_ID, F_TEST, F_EXIT, F_MS, F_KB, F_OUT}},
     [IPC_RUN] = {"RUN", ON(CHECKER_TO_RUNNER), {F_ID, F_TEST, F_IN}},
-    [IPC_VERDICT] = {"VERDICT", ON(CHECKER_TO_CONTEST), {F_ID, F_VERDICT, F_RATIO}},
+    [IPC_VERDICT] = {"VERDICT", ON(CHECKER_TO_CONTEST) | ON(CHECKER_TO_GUI), {F_ID, F_VERDICT, F_RATIO}},
     [IPC_LIMIT] = {"LIMIT", ON(RUNNER_TO_CHECKER) | ON(RUNNER_TO_GUI), {F_ID, F_TEST_ANY, F_KIND}},
     [IPC_READY] = {"READY", SERVICES_TO_GUI, {F_SESSION}},
     [IPC_STOPPED] = {"STOPPED", SERVICES_TO_GUI, {F_SESSION}},
@@ -40,6 +40,8 @@ static const struct {
     [IPC_CUSTOM_CE] = {"CUSTOM_CE", ON(RUNNER_TO_GUI), {F_ID, F_DIAG}},
     [IPC_QUEUE_STATUS] = {"QUEUE_STATUS", ON(CHECKER_TO_GUI), {F_PENDING, F_ACTIVE}},
     [IPC_RELEASE] = {"RELEASE", ON(CHECKER_TO_GUI) | ON(GUI_TO_RUNNER), {F_ID}},
+    [IPC_EVAL] = {"EVAL", ON(CHECKER_TO_GUI), {F_ID, F_KEY, F_TOTAL}},
+    [IPC_TEST_DONE] = {"TEST", ON(CHECKER_TO_GUI), {F_ID, F_TEST, F_VERDICT, F_LINE, F_OUT}},
 };
 
 static const char *const LANGS[] = {"c", "cpp", "python", 0};
@@ -73,6 +75,8 @@ static size_t number_offset(field f) {
     case F_REAPED: return offsetof(ipc_msg, reaped);
     case F_REMAINING: return offsetof(ipc_msg, remaining);
     case F_PENDING: return offsetof(ipc_msg, pending);
+    case F_TOTAL: return offsetof(ipc_msg, total);
+    case F_LINE: return offsetof(ipc_msg, line);
     default: return offsetof(ipc_msg, active);
     }
 }
@@ -187,6 +191,17 @@ static ipc_err read_field(field f, text t, ipc_channel ch, ipc_msg *m) {
     }
     case F_SRC: case F_BIN: case F_OUT: case F_IN: case F_DIAG: case F_CSRC: case F_CIN:
         return read_path(f, t, m);
+    case F_KEY:
+        if (t.n == 0 || t.n > IPC_KEY_LEN || t.s[0] == '.') return IPC_ERR_VALUE;
+        for (i = 0; i < (int)t.n; i++) {
+            char c = t.s[i];
+            if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+                  c == '.' || c == '_' || c == '-'))
+                return IPC_ERR_VALUE;
+        }
+        memcpy(m->key, t.s, t.n);
+        m->key[t.n] = '\0';
+        return IPC_OK;
     default:
         if (!read_u32(t, &v)) return IPC_ERR_VALUE;
         if ((f == F_TEST || f == F_TL || f == F_ML) && v == 0) return IPC_ERR_VALUE;
@@ -261,6 +276,7 @@ static size_t write_field(field f, const ipc_msg *m, char *buf, size_t n, size_t
         break;
     case F_SRC: case F_BIN: case F_OUT: case F_IN: case F_DIAG: case F_CSRC: s = m->path; break;
     case F_CIN: s = m->path2; break;
+    case F_KEY: s = m->key; break;
     default:
         snprintf(num, sizeof num, "%lu",
                  (unsigned long)*(const uint32_t *)((const char *)m + number_offset(f)));

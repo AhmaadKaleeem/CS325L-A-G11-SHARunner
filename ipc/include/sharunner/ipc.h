@@ -11,6 +11,7 @@ extern "C" {
 
 #define IPC_MAX_FRAME 4095 /* bytes, including LF */
 #define IPC_TOKEN_LEN 32
+#define IPC_KEY_LEN 64 /* problem name */
 #define IPC_QUEUE_DEPTH 16
 
 typedef enum {
@@ -34,7 +35,7 @@ typedef enum {
     IPC_SUB, IPC_COMPILED, IPC_RES, IPC_RUN, IPC_VERDICT, IPC_LIMIT,
     IPC_READY, IPC_STOPPED, IPC_SERVICE_DOWN, IPC_START, IPC_CANCEL,
     IPC_CUSTOM, IPC_CANCEL_ACK, IPC_CLEANUP, IPC_CUSTOM_RESULT,
-    IPC_CUSTOM_CE, IPC_QUEUE_STATUS, IPC_RELEASE,
+    IPC_CUSTOM_CE, IPC_QUEUE_STATUS, IPC_RELEASE, IPC_EVAL, IPC_TEST_DONE,
     IPC_OP_COUNT
 } ipc_op;
 
@@ -57,7 +58,8 @@ enum { IPC_EXIT_CODE, IPC_EXIT_SIGNAL, IPC_EXIT_TLE, IPC_EXIT_MLE, IPC_EXIT_IE }
  *   CANCEL: id request                      CUSTOM: id lang path path2 tl_ms ml_kb
  *   CANCEL_ACK: id request ack              CLEANUP: id test cleanup reaped remaining
  *   CUSTOM_RESULT: id exit_* ms kb path     CUSTOM_CE: id path
- *   QUEUE_STATUS: pending active            RELEASE: id */
+ *   QUEUE_STATUS: pending active            RELEASE: id
+ *   EVAL: id key total                      TEST: id test verdict line path */
 typedef struct {
     ipc_op op;
     char id[IPC_TOKEN_LEN + 1];
@@ -68,6 +70,8 @@ typedef struct {
     uint32_t exit_value;
     uint32_t test, tl_ms, ml_kb, ms, kb, passed, total;
     uint32_t reaped, remaining, pending, active;
+    char key[IPC_KEY_LEN + 1]; /* "-" if unknown */
+    uint32_t line;             /* first differing line of a WA, else 0 */
     char path[IPC_MAX_FRAME];  /* src, bin, out, in or diagnostics; "-" if none */
     char path2[IPC_MAX_FRAME]; /* CUSTOM input */
 } ipc_msg;
