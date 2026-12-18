@@ -147,3 +147,33 @@ Run `ctest --test-dir <build> -R 'runner_adversarial|runner_isolation'`. `runner
 ### Custom runs and the Run Code panel
 
 Run `ctest --test-dir <build> -R 'runner_custom|runcode'`. `runner_custom` sends `CUSTOM` frames to the real Runner: echo, Python, compile error, time limit, exit code, cancel, bad stage path and repeated id. `runcode` runs 28 headless tests with `QT_QPA_PLATFORM=offscreen`: frame splitter, controller event orders, theme contrast, highlighter and panel states. `runcode_integration` drives the real Runner through the panel controller. It includes the "GUI never blocks" check (a 10 ms timer never late by 100 ms). These tests need Qt 6 Widgets and Test.
+
+## Runner and Checker together
+
+`tests/integration/runner_checker_test.py` starts the real Runner and the real Checker on shared FIFOs. The test acts as Contest (it sends `SUB` and reads `VERDICT`) and as the GUI (Checker stdin and stdout). Nothing else is mocked.
+
+Build the Runner and the Checker, then run the test in WSL Ubuntu. The test uses `/tmp/sharunner` and refuses to run while that directory exists.
+
+```sh
+cmake -S . -B build/runner && cmake --build build/runner
+cmake -S checker -B build/checker && cmake --build build/checker
+python3 tests/integration/runner_checker_test.py build/runner/sharunner-runner \
+    build/checker/sharunner-checker build/checker/sha-compare
+```
+
+Verified on 19 December 2026. All 12 cases passed in three consecutive runs of about 3 s each.
+
+| Case | Result |
+|---|---|
+| Correct C and C++ programs | `AC 3/3` |
+| Wrong output | `WA 0/3` |
+| Compile error | `CE` |
+| Infinite loop, 500 ms limit | `TLE` |
+| `abort()` and `return 1` | `RE` |
+| 400 MiB allocation, 64 MiB limit | `MLE` |
+| Unknown problem | `IE` |
+| 12 concurrent submissions | One verdict for each id, all correct |
+| Cancel of a running submission | `CANCEL_ACK ... STOPPED` |
+| After all cases | Both services still run and judge a new submission |
+
+This test does not cover Contest, Scoreboard, the Qt main window or coordinated shutdown. Those need Sherbaz's modules.
