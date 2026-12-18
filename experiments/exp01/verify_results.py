@@ -144,6 +144,21 @@ def verify_trial(key, source, slices, records, summary):
         matches(summary[f'mean_{field}'], mean(measured[field]), f'{label}, mean {field}')
 
 
+def verify_summary(directory, summaries):
+    groups = defaultdict(list)
+    for key, row in summaries.items():
+        groups[key[0], key[2], key[3]].append(row)
+    rows = read_rows(directory, 'summary.csv')
+    require(len(rows) == len(groups), 'summary.csv: wrong number of rows')
+    for row in rows:
+        trials = groups.get((int(row['jobs']), row['policy'], row['quantum_ms']))
+        require(trials is not None and int(row['trials']) == len(trials),
+                'summary.csv: unknown group or trial count')
+        for field in ('wait_ms', 'turnaround_ms', 'first_dispatch_ms'):
+            matches(row[f'mean_{field}'], mean(float(t[f'mean_{field}']) for t in trials),
+                    f"summary.csv {row['jobs']} {row['policy']} {row['quantum_ms']}, mean {field}")
+
+
 def verify(directory):
     workloads = group_rows(read_rows(directory, 'workload.csv'), workload_key)
     slices = group_rows(read_rows(directory, 'slices.csv'), trial_key)
@@ -158,6 +173,7 @@ def verify(directory):
     for key in sorted(expected):
         records = unique_rows(jobs[key], lambda row: row['job'])
         verify_trial(key, workloads[key[:2]], slices[key], records, summaries[key])
+    verify_summary(directory, summaries)
     return len(expected), sum(map(len, jobs.values())), sum(map(len, slices.values()))
 
 

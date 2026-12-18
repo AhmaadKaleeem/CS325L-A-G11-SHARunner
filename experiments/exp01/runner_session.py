@@ -119,13 +119,13 @@ class RunnerSession:
             packet = client.recv(9)
             if len(packet) != 8:
                 raise RuntimeError("Runner worker returned an invalid identity")
-            slot, pid = struct.unpack("!II", packet)
+            slot, _ = struct.unpack("!II", packet)
             peer_pid, uid, _ = struct.unpack("3i", client.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
-            if slot not in (0, 1) or slot in connected or pid != peer_pid or uid != os.getuid():
-                raise RuntimeError(f"Unexpected Runner worker identity: slot {slot}, PID {pid}")
-            if os.sched_getaffinity(pid) != {self.cpus[slot]}:
-                raise RuntimeError(f"Runner worker {pid} has the wrong CPU affinity")
-            connected[slot] = client, pid
+            if slot not in (0, 1) or slot in connected or uid != os.getuid():
+                raise RuntimeError(f"Unexpected Runner worker identity: slot {slot}, PID {peer_pid}")
+            if os.sched_getaffinity(peer_pid) != {self.cpus[slot]}:
+                raise RuntimeError(f"Runner worker {peer_pid} has the wrong CPU affinity")
+            connected[slot] = client, peer_pid
         self.sockets, self.worker_pids = ([connected[slot][index] for slot in range(2)] for index in range(2))
 
     def _finish(self):
