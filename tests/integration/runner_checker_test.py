@@ -7,12 +7,16 @@ Usage: runner_checker_test.py <sharunner-runner> <sharunner-checker> <sha-compar
 Uses /tmp/sharunner, so it refuses to run while that directory exists.
 """
 
+import math
 import os
+import queue
 import select
+import statistics
 import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -54,6 +58,24 @@ class Lines:
         return line.decode(errors='replace')
 
 
+class GuiReader:
+    """Reads the Checker's stdout all the time. A full pipe would stop the Checker."""
+
+    def __init__(self, stream):
+        self.lines = queue.Queue()
+        threading.Thread(target=self._pump, args=(stream,), daemon=True).start()
+
+    def _pump(self, stream):
+        for raw in stream:
+            self.lines.put(raw.decode(errors='replace').rstrip('\n'))
+
+    def next(self, timeout=30.0):
+        try:
+            return self.lines.get(timeout=timeout)
+        except queue.Empty:
+            return None
+
+
 class Stack(unittest.TestCase):
     """One session: a Runner and a Checker on shared FIFOs, a problem with three tests."""
 
@@ -73,7 +95,7 @@ class Stack(unittest.TestCase):
         cls.make_problem('sum', [(b'1 2\n', b'3\n'), (b'10 20\n', b'30\n'), (b'-5 5\n', b'0\n')])
         cls.checker = subprocess.Popen([CHECKER, SESSION, str(problems), COMPARE], start_new_session=True,
                                        stdin=subprocess.PIPE, stdout=subprocess.PIPE)
-        cls.gui = Lines(cls.checker.stdout.fileno())
+        cls.gui = GuiReader(cls.checker.stdout)
         ready = cls.gui.next(10)
         if ready != f'READY|{SESSION}':
             raise RuntimeError(f'Checker not ready: {ready!r}')
@@ -103,7 +125,7 @@ class Stack(unittest.TestCase):
         shutil.rmtree(ROOT, ignore_errors=True)
         shutil.rmtree(cls.problems, ignore_errors=True)
 
-    def submit(self, source, problem='sum', tl=1000, ml=262144, lang='c'):
+    def submit(self, source, problem='sum', tl=1000, ml=262144, lang='c', on_wait=None):
         """Send SUB as Contest does. Returns the submission id."""
         type(self).count += 1
         sid = f'{self.count:032x}'
@@ -112,7 +134,18 @@ class Stack(unittest.TestCase):
         (stage / 'manifest').write_text(problem + '\n')
         src = stage / ('main.' + ('c' if lang == 'c' else 'cpp'))
         src.write_text(source)
-        os.write(self.fd['contest_to_runner'], f'SUB|{sid}|{lang}|{src}|{tl}|{ml}\n'.encode())
+        frame = f'SUB|{sid}|{lang}|{src}|{tl}|{ml}\n'.encode()
+        deadline = time.monotonic() + 30
+        while True:
+            try:
+                os.write(self.fd['contest_to_runner'], frame)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    self.fail(f'Runner did not accept SUB {sid} within 30 seconds')
+                if on_wait:
+                    on_wait()
+                time.sleep(0.005)
         return sid
 
     def verdict(self, sid, timeout=60):
@@ -169,6 +202,51 @@ class Stack(unittest.TestCase):
                 self.assertNotIn(sid, got, 'two verdicts for one id')
                 got[sid] = (name, ratio)
         self.assertEqual(got, want)
+
+    def test_10b_heavy_load(self):
+        """LOAD submissions of five kinds at once: one correct verdict each, no leaks."""
+        n = int(os.environ.get('LOAD', '100'))
+        kinds = [(SUM_C, ('AC', '3/3'), {}), (WRONG_C, ('WA', '0/3'), {}), (CRASH_C, ('RE', '0/3'), {}),
+                 (LOOP_C, ('TLE', '0/3'), {'tl': 200}), (BAD_C, ('CE', '0/0'), {})]
+        want, got, submitted, observed = {}, {}, {}, {}
+        begin = time.monotonic()
+
+        def alive():
+            for name, p in (('Checker', self.checker), ('Runner', self.runner)):
+                self.assertIsNone(p.poll(), f'{name} exited with {p.returncode} after {len(got)} verdicts')
+
+        def collect(wait):
+            """Read verdicts, as Contest must: a full FIFO stops the Checker."""
+            line = self.contest.next(wait)
+            if line is None:
+                alive()
+            elif line.startswith('VERDICT|'):
+                _, sid, name, ratio = line.split('|')
+                self.assertNotIn(sid, got, 'two verdicts for one id')
+                got[sid] = (name, ratio)
+                observed[sid] = time.monotonic()
+
+        for i in range(n):
+            src, expect, kw = kinds[i % len(kinds)]
+            sid = self.submit(src, on_wait=lambda: collect(0.001), **kw)
+            submitted[sid] = time.monotonic()
+            want[sid] = expect
+        end = time.monotonic() + 600
+        while len(got) < n and time.monotonic() < end:
+            collect(2.0)
+        took = time.monotonic() - begin
+        wrong = {s: (got.get(s), w) for s, w in want.items() if got.get(s) != w}
+        self.assertEqual(wrong, {})
+        self.assertEqual(set(got), set(want))
+        print(f'\n[load] {n} submissions judged in {took:.1f} s ({n / took:.1f} per second)')
+        latencies_ms = sorted((observed[sid] - submitted[sid]) * 1000 for sid in want)
+        p95_ms = latencies_ms[math.ceil(0.95 * n) - 1]
+        print(f'[load] SUB-to-observed-VERDICT p50 {statistics.median(latencies_ms):.0f} ms, p95 {p95_ms:.0f} ms')
+        for p in (self.runner, self.checker):
+            fds = len(os.listdir(f'/proc/{p.pid}/fd'))
+            rss = int([l for l in open(f'/proc/{p.pid}/status') if l.startswith('VmRSS')][0].split()[1])
+            print(f'[load] pid {p.pid}: {fds} open fds, {rss // 1024} MiB RSS')
+            self.assertLess(fds, 64)
 
     def test_11_cancel_stops_a_running_submission(self):
         sid = self.submit(LOOP_C, tl=3000)
