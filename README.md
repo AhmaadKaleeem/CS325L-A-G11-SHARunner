@@ -11,7 +11,7 @@ SHA Runner compiles and runs C, C++ and Python submissions under controlled limi
 - **Practice mode.** Write code in the editor, supply your own input and see output, CPU time and peak memory.
 - **Contest mode.** Submit against hidden test cases. Each submission gets its own isolated workspace, and results are compared with the expected output.
 - **Clear verdicts.** AC, WA, TLE, MLE, RE and CE for the program, and IE when the judge itself fails. Late, Cancelled and Interrupted submissions are reported separately and never score.
-- **Resource control.** CPU time, memory and process-count limits per run. Wall-clock deadlines are measured on a monotonic clock.
+- **Resource control.** CPU time, memory and process-count limits per run. TLE is decided by CPU time, so a busy machine gives no false TLE. An elapsed-time limit of `2 × limit + 1 s` stops programs that sleep. A refused allocation gives MLE.
 - **Concurrent judging.** Two execution slots run submissions in parallel while the rest queue.
 - **Live scoreboard.** ICPC-style ranking by problems solved, then penalty time, updated as verdicts arrive.
 - **Cancel and Clean Kill.** Stop a queued or running submission. The runner terminates the whole process group, escalates to a forced kill after a 500 ms grace period, and reports how many processes were cleaned up.
@@ -61,6 +61,7 @@ Exact versions and the build command are tracked in the [decision register](docs
 | [IPC protocol](docs/ipc-protocol.md) | FIFO and control-channel message formats |
 | [State machines](docs/state-machines.md) | Lifecycles for submissions, evaluations and executions |
 | [Process management](docs/process-management.md) | Limits, deadlines, reaping and cancellation |
+| [Reliability](docs/reliability.md) | Threat model, CAP view, maintainability and the quality gate |
 | [Integration contracts](docs/integration-contracts.md) | Ownership, workspace paths, startup and shutdown |
 | [Testing](docs/testing.md) | Contract cases, acceptance tests and experiments |
 | [Standards](docs/standards.md) | Engineering rules for contributors |

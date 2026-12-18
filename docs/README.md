@@ -17,6 +17,7 @@ SHA Runner is a Linux desktop online judge. These pages describe what it is, how
 | [IPC protocol](ipc-protocol.md) | Wire frames, framing rules and the GUI control channel |
 | [State machines](state-machines.md) | Lifecycles, verdict mapping and cancellation races |
 | [Process management](process-management.md) | Child reaping, limits, deadlines and cleanup |
+| [Reliability](reliability.md) | Threat model, CAP view, maintainability and the quality gate |
 | [Integration contracts](integration-contracts.md) | Ownership, workspaces, startup, shutdown, failure and mocks |
 | [Decisions](decisions.md) | Open and proposed design decisions with options and owners |
 

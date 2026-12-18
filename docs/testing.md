@@ -135,3 +135,11 @@ Additional process evidence covers C and Python paths, pressure on both slots, h
 | Group EXP-04 | 1–64 spawned processes, depth 1–8, including controlled TERM-resistant programs | Cleanup latency and percent of runs with zero remaining members, plus actual reap count |
 
 Use identical configured arrivals and durations for each policy in a comparison. Archive the workload definitions, configuration, results and graphs. Document seeds, machine, software revision and failed runs. The academic experiment methodology remains subject to DEC-09 and DEC-07.
+
+## Limits and lifetime evidence
+
+`runner_limits` runs 12 cases. It checks that a refused allocation gives MLE for C, C++ and Python and that a handled failure does not. It checks that threads and forks with large blocks still work, that a busy machine gives no false TLE (twice as many busy processes as cores), that a sleeping program stops at `2 × limit + 1 s`, that a busy loop stops at the CPU limit, and that a Runner stops when its parent process ends. The AT-02 rows above that give a sleeping child TLE at 1 s are from before 18 December 2026. A sleeping child now gets TLE at 3 s for a 1 s limit. The busy-loop case is unchanged.
+
+## Adversarial and isolation evidence
+
+Run `ctest --test-dir <build> -R 'runner_adversarial|runner_isolation'`. `runner_adversarial` sends hostile frames and cancel races. `runner_isolation` runs programs that signal the helper and the Runner, and a fork bomb under `ulimit -u 1500`. `runner_adversarial_slow` sends 1,100 frames and has the label `slow`. Run `scripts/quality-gate.sh` for the sanitizer and soak checks. See [reliability](reliability.md).
