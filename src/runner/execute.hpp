@@ -4,19 +4,28 @@
 #include <sys/types.h>
 #include <vector>
 
+// Elapsed-time limit for a program with a CPU limit of tl_ms. The CPU limit gives TLE for a program
+// that computes. The elapsed limit stops a program that sleeps or blocks. It is larger than the CPU
+// limit, so a program that a busy machine slows down does not get a false TLE.
+inline long wall_limit_ms(long tl_ms) { return 2 * tl_ms + 1000; }
+
 struct RunSpec {
     std::vector<std::string> argv;
     std::string dir;       // empty: keep the current directory
     std::string in_path;   // empty: /dev/null (also out_path and err_path)
     std::string out_path;
     std::string err_path;
-    long tl_ms;  // CPU time limit
+    long tl_ms;  // CPU time limit. The elapsed limit is wall_limit_ms(tl_ms).
     long ml_kb;  // peak resident memory limit, KiB
     bool skip_task_limit = false;  // no RLIMIT_NPROC, for the compiler
     int input_fd = -1;   // optional borrowed regular file, overrides in_path
     int output_fd = -1;  // optional borrowed regular file, overrides out_path
-    bool enforce_wall_limit = false;  // apply tl_ms to elapsed time as well as CPU time
+    bool enforce_wall_limit = false;  // also stop the program at wall_limit_ms(tl_ms) of elapsed time
     bool stop_with_supervisor = false;  // isolated helper owns the program's lifetime
+    // The caller entered a jail (see jail.hpp). A small init process becomes PID 1 and starts the
+    // program as PID 2. It passes the program's exit status out. When it exits, the kernel removes
+    // every other process of the jail.
+    bool jailed = false;
 
     // Control channel. Runs on the calling thread while the program runs.
     int control_fd = -1;                    // polled for input; -1: none

@@ -2,6 +2,7 @@
 #include "runner/execution_client.hpp"
 #include "runner/execution_host.hpp"
 #include "runner/fd.hpp"
+#include "runner/jail.hpp"
 #include "runner/job_pool.hpp"
 #include "runner/prepare.hpp"
 #include "runner/resource_monitor.hpp"
@@ -21,6 +22,7 @@
 #include <charconv>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <deque>
 #include <map>
 #include <memory>
@@ -386,19 +388,25 @@ bool serve(const string& root, RunnerSignals& signals, ResourceMonitor& monitor,
     Inbound control_input(STDIN_FILENO);
     bool control_open = fstat(STDIN_FILENO, &stdin_info) == 0 && S_ISFIFO(stdin_info.st_mode) &&
                         control_input.limit > 0;
+    // Stop when the parent process ends. The Runner is a service of its parent, such as the GUI.
+    // A pidfd reports the end of the whole process, not of the thread that started the Runner.
+    const pid_t parent = getppid();
+    Fd parent_exit(parent > 1 ? static_cast<int>(syscall(SYS_pidfd_open, parent, 0)) : -1);
     bool healthy = true, closing = false;
+    bool orphaned = parent > 1 && (parent_exit.get() < 0 || getppid() != parent);
+    const auto stop_wanted = [&] { return !healthy || signals.stopping() || orphaned; };
     for (;;) {
         if (jobs.failed()) healthy = false;
-        if (!closing && (!healthy || signals.stopping())) {
+        if (!closing && stop_wanted()) {
             jobs.stop();
             closing = true;
         }
         jobs.reap_requests();
         for (auto& event : jobs.take_events()) {
-            if (!closing && healthy && !signals.stopping()) healthy = event();
+            if (!closing && !stop_wanted()) healthy = event();
         }
         if (closing && jobs.idle()) return healthy && !jobs.failed();
-        if (!closing && (!healthy || signals.stopping())) continue;
+        if (!closing && stop_wanted()) continue;
         if (!closing && !outbound.flush()) {
             healthy = false;
             continue;
@@ -410,8 +418,9 @@ bool serve(const string& root, RunnerSignals& signals, ResourceMonitor& monitor,
                           {closing || saturated ? -1 : checker.get(), POLLIN, 0},
                           {signals.fd(), POLLIN, 0},
                           {!closing && control_open ? STDIN_FILENO : -1, POLLIN, 0},
-                          {jobs.fd(), POLLIN, 0}, {closing ? -1 : outbound.fd(), POLLOUT, 0}};
-        const int ready = poll(channels, 6, closing ? -1 : outbound.timeout_ms());
+                          {jobs.fd(), POLLIN, 0}, {closing ? -1 : outbound.fd(), POLLOUT, 0},
+                          {closing ? -1 : parent_exit.get(), POLLIN, 0}};
+        const int ready = poll(channels, 7, closing ? -1 : outbound.timeout_ms());
         if (ready < 0 && errno == EINTR) continue;
         if (ready < 0) {
             healthy = false;
@@ -425,10 +434,11 @@ bool serve(const string& root, RunnerSignals& signals, ResourceMonitor& monitor,
         for (int index : {0, 1, 2, 4, 5}) {
             if (channels[index].revents & (POLLERR | POLLHUP | POLLNVAL)) healthy = false;
         }
-        if (closing || !healthy || signals.stopping()) continue;
+        if (channels[6].revents & POLLIN) orphaned = true;
+        if (closing || stop_wanted()) continue;
         if (channels[3].revents & (POLLIN | POLLHUP | POLLERR | POLLNVAL))
             control_open = control_input.read_frames(STDIN_FILENO, runner, 2);
-        for (int i = 0; i < 2 && healthy && !signals.stopping(); ++i) {
+        for (int i = 0; i < 2 && !stop_wanted(); ++i) {
             if (channels[i].revents & POLLIN)
                 healthy = inputs[i].read_frames(channels[i].fd, runner, i);
         }
@@ -447,6 +457,14 @@ bool run_service(const string& root) {
     if (sigaction(SIGPIPE, &pipe_action, nullptr) != 0) return false;
     // If a helper crashes, retain its orphans for cleanup after all jobs stop.
     if (prctl(PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0) != 0) return false;
+
+    // Without a jail, a judged program can signal the Runner. Set SHARUNNER_REQUIRE_JAIL=1 to refuse that.
+    if (jail_available()) {
+        fputs("Runner: process isolation is on (user and PID namespace).\n", stderr);
+    } else {
+        fputs("Runner: WARNING: process isolation is off. Judged programs can signal the Runner.\n", stderr);
+        if (getenv("SHARUNNER_REQUIRE_JAIL")) return false;
+    }
 
     ResourceMonitor monitor;
     JobPool jobs;

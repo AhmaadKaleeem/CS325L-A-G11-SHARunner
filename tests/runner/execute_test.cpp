@@ -69,7 +69,7 @@ static RunResult run_with_descendant(const char* tail, long tl_ms, long& descend
     const RunResult result = execute(spec);
     const auto elapsed = chrono::duration_cast<chrono::milliseconds>(chrono::steady_clock::now() - start);
     fprintf(stderr, "  elapsed %lld ms\n", static_cast<long long>(elapsed.count()));
-    assert(elapsed.count() < tl_ms + 1500);
+    assert(elapsed.count() < wall_limit_ms(tl_ms) + 1500);
     ifstream(dir + "/pid") >> descendant;
     assert(descendant > 1);
     filesystem::remove_all(dir);

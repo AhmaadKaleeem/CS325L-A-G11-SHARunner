@@ -126,7 +126,8 @@ RunResult execute_isolated(const RunSpec& spec, ResourceMonitor& monitor, JobPoo
             }
             if (received != sizeof event || !memchr(event.text, '\0', sizeof event.text)) break;
             if (event.kind == HostEvent::started && !watching && event.pid > 0) {
-                monitor.watch(event.pid, started_at + chrono::milliseconds(spec.tl_ms), spec.ml_kb, slot);
+                monitor.watch(event.pid, started_at + chrono::milliseconds(wall_limit_ms(spec.tl_ms)), spec.ml_kb, slot,
+                              spec.tl_ms);
                 watching = true;
             } else if (event.kind == HostEvent::limit) {
                 if (spec.on_limit) spec.on_limit(event.text);

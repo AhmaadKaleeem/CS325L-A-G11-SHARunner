@@ -1,5 +1,6 @@
 #include "runner/execution_host.hpp"
 #include "runner/execute.hpp"
+#include "runner/jail.hpp"
 #include "runner/signals.hpp"
 
 #include <fcntl.h>
@@ -70,6 +71,9 @@ int execution_host(int argc, char** argv) {
     spec.argv.assign(argv + kJobArgv, argv + argc);
     spec.enforce_wall_limit = true;
     spec.stop_with_supervisor = true;
+
+    // The program must not signal this helper or the Runner. Without a jail the Runner reports it at start.
+    spec.jailed = enter_jail();
 
     RunnerSignals signals;
     if (prctl(PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0) != 0 || !signals.start()) return 1;

@@ -22,11 +22,12 @@ if mode == "resist":
     signal.signal(signal.SIGTERM, signal.SIG_IGN)
     script = ("import os, signal, time; os.setsid(); "
               "signal.signal(signal.SIGTERM, signal.SIG_IGN); "
-              "open('descendant-ready', 'w').close(); time.sleep(30)")
-    descendant = subprocess.Popen([sys.executable, "-c", script]).pid
-    while not Path("descendant-ready").exists():
+              "open('descendant-ready', 'w').write(os.readlink('/proc/self')); time.sleep(30)")
+    subprocess.Popen([sys.executable, "-c", script])
+    while not (Path("descendant-ready").exists() and Path("descendant-ready").read_text()):
         time.sleep(0.005)
-Path("mark.tmp").write_text(f"{os.getpid()} {descendant}")
+    descendant = int(Path("descendant-ready").read_text())
+Path("mark.tmp").write_text(f"{os.readlink('/proc/self')} {descendant}")
 Path("mark.tmp").rename("started")
 while not Path("release").exists():
     time.sleep(0.01)
@@ -136,7 +137,10 @@ def exercise(binary, root, helper_failure=False):
             assert descendant and all(alive(pid) for pid in (leader, descendant, survivor))
             assert not started(3), 'third job started while both slots were occupied'
             # SIGKILL the helper, while leaving both judged programs and the escaped child live.
-            owner = int(Path(f'/proc/{leader}/stat').read_text().rsplit(')', 1)[1].split()[1])
+            def parent(pid):
+                return int(Path(f'/proc/{pid}/stat').read_text().rsplit(')', 1)[1].split()[1])
+            init = parent(leader)  # PID 1 of the jail
+            owner = parent(init)
             assert owner > 1 and owner != runner.pid, 'judged program has no private execution helper'
             owner_fd = os.pidfd_open(owner)
             judged_fds = [os.pidfd_open(pid) for pid in (leader, descendant, survivor)]

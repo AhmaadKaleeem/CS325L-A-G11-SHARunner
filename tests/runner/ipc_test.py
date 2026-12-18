@@ -17,6 +17,19 @@ def child_pids(runner_pid):
     return {pid for task in tasks.iterdir() for pid in (task / 'children').read_text().split()}
 
 
+def descendants(pid):
+    found = set()
+    for child in child_pids(pid):
+        found.add(int(child))
+        found |= descendants(int(child))
+    return found
+
+
+def host_pid():
+    # Judged programs run in a PID namespace. /proc/self gives the pid that the host sees.
+    return "os.readlink('/proc/self')"
+
+
 def events(runner, count):
     lines = []
     deadline = monotonic() + 3
@@ -34,8 +47,8 @@ def check_cancel(contest, checker, receive, replies, runner, root, tests, input_
     source.write_text('import os, signal, subprocess, sys, time\n'
                       'signal.signal(signal.SIGTERM, signal.SIG_IGN)\n'
                       'child = subprocess.Popen([sys.executable, "-c", "import os, signal, time\\n"\n'
-                      '    "os.setsid()\\nsignal.signal(signal.SIGTERM, signal.SIG_IGN)\\ntime.sleep(30)"])\n'
-                      'open("started", "w").write(str(child.pid))\n'
+                      '    "os.setsid()\\nsignal.signal(signal.SIGTERM, signal.SIG_IGN)\\n"\n'
+                      f'    "open(\'started\', \'w\').write({host_pid()})\\ntime.sleep(30)"])\n'
                       'time.sleep(30)\n')
     os.write(contest, f'SUB|{cancel_id}|python|{source}|20000|262144\n'.encode())
     frame = receive()
@@ -96,7 +109,8 @@ def run_case(binary, root):
     def receive():
         nonlocal pending
         while b'\n' not in pending:
-            assert select.select([replies], [], [], 3)[0], 'Runner reply timed out'
+            # A sleeping program gets TLE after 3 s: 2 * 1000 ms + 1000 ms.
+            assert select.select([replies], [], [], 6)[0], 'Runner reply timed out'
             pending += os.read(replies, 4096)
         line, pending = pending.split(b'\n', 1)
         return line.decode().split('|')
@@ -183,7 +197,7 @@ def run_case(binary, root):
                 sleeper.write_text('import os, signal, sys, time\n'
                                    'if sys.stdin.buffer.read(1):\n'
                                    '    signal.signal(signal.SIGTERM, signal.SIG_IGN)\n'
-                                   'with open("started", "w") as f: f.write(str(os.getpid()))\n'
+                                   f'with open("started", "w") as f: f.write({host_pid()})\n'
                                    'time.sleep(10)\n')
                 os.write(contest, f'SUB|{stop_id}|python|{sleeper}|1000|65536\n'.encode())
                 frame = receive()
@@ -197,10 +211,10 @@ def run_case(binary, root):
                 reply = receive()
                 sleep_elapsed_ms = (monotonic() - sleeping_since) * 1000
                 assert reply[:4] == ['RES', stop_id, '1', 'TLE'], reply
-                assert 1000 <= sleep_elapsed_ms <= 1200, sleep_elapsed_ms
+                assert 2800 <= sleep_elapsed_ms <= 3300, sleep_elapsed_ms  # wall limit: 2 * 1000 + 1000 ms
                 assert int(reply[4]) < 500, 'Sleeping case must exercise the wall limit'
                 assert not child_pids(runner.pid), 'Sleeping test left a child process'
-                print(f'M4: sleeping child hit the wall limit at {sleep_elapsed_ms:.1f} ms, {reply[4]} ms CPU')
+                print(f'M4: sleeping child hit the elapsed limit at {sleep_elapsed_ms:.1f} ms, {reply[4]} ms CPU')
 
                 check_cancel(contest, checker, receive, replies, runner, root, tests, input_file)
 
@@ -217,7 +231,7 @@ def run_case(binary, root):
                     tasks = Path(f'/proc/{runner.pid}/task')
                     threads = {(task / 'comm').read_text().strip() for task in tasks.iterdir()}
                     assert {'sha-dispatch', 'sha-monitor'} <= threads, threads
-                    assert any(str(child_pid) in child_pids(host) for host in child_pids(runner.pid)), child_pid
+                    assert child_pid in descendants(runner.pid), child_pid
                     shutdown_started = monotonic()
                     runner.send_signal(signal.SIGINT)
                     assert runner.wait(timeout=2) == 0, 'Runner did not shut down cleanly'

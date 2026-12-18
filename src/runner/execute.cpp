@@ -1,4 +1,5 @@
 #include "runner/execute.hpp"
+#include "runner/jail_init.hpp"
 #include "runner/fd.hpp"
 #include "runner/resource_monitor.hpp"
 #include "runner/signals.hpp"
@@ -155,6 +156,22 @@ vector<pid_t> sweep(pid_t group, int& reaped) {
     return alive;
 }
 
+// Processes in the same PID namespace as the leader, without the leader. Used in a jail.
+int count_jail_members(pid_t leader) {
+    char link[64], target[64], other[64];
+    snprintf(link, sizeof link, "/proc/%d/ns/pid", static_cast<int>(leader));
+    const ssize_t length = readlink(link, target, sizeof target - 1);
+    if (length <= 0) return 0;
+    int members = 0;
+    for (const Proc& process : list_processes()) {
+        if (process.pid == leader || process.state == 'Z') continue;
+        snprintf(link, sizeof link, "/proc/%d/ns/pid", static_cast<int>(process.pid));
+        const ssize_t other_length = readlink(link, other, sizeof other - 1);
+        if (other_length == length && memcmp(other, target, length) == 0) ++members;
+    }
+    return members;
+}
+
 void signal_all(const vector<pid_t>& pids, int signal_number) {
     for (const pid_t pid : pids) kill(pid, signal_number);
 }
@@ -191,11 +208,25 @@ struct Child {
     bool group_done = false;
     Cleanup cleanup{};
     int extra_reaped = 0;
+    int jail_members = 0;  // descendants that the kernel removed with the jail
     bool cancel_seen = false;
     bool memory_hit = false;
     const bool* cancel = nullptr;
     int control_fd = -1;
     const RunSpec* spec = nullptr;
+    Clock::time_point next_cpu_check{};
+
+    // Without a monitor, this supervisor measures CPU time itself, every kChildCheckMs.
+    bool cpu_limit_reached() {
+        if (!spec || !spec->enforce_wall_limit || monitor || spec->external_time || reaped) return false;
+        const auto now = Clock::now();
+        if (now < next_cpu_check) return false;
+        next_cpu_check = now + chrono::milliseconds(kChildCheckMs);
+        Fd process(open(("/proc/" + to_string(pid)).c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
+        if (process.get() < 0) return false;
+        const long cpu_ms = read_tree_use(process.get()).cpu_ticks * 1000 / sysconf(_SC_CLK_TCK);
+        return cpu_ms >= spec->tl_ms;
+    }
 
     bool collect(int options) {
         if (signals) {
@@ -225,12 +256,14 @@ struct Child {
         const bool stopping = signals && signals->stopping();
         const bool cancelled = !terminating && cancel && *cancel;
         const bool expired = !terminating && ((monitor && monitor->expired()) ||
-                             (spec->external_time && *spec->external_time));
+                             (spec->external_time && *spec->external_time) || cpu_limit_reached());
         const bool over_memory = !terminating && ((monitor && monitor->over_memory()) ||
                                  (spec->external_memory && *spec->external_memory));
         if (now < deadline && !expired && !over_memory && !cancelled && (!stopping || terminating))
             return true;
 
+        // The count is for the cancel report only. A scan costs seconds while a fork bomb runs.
+        if (spec->jailed && !terminating && cancelled) jail_members = count_jail_members(pid);
         if (killpg(pid, terminating ? SIGKILL : SIGTERM) < 0 && errno != ESRCH) return false;
         if (!terminating && !stopping) {
             if (cancelled) {
@@ -251,9 +284,11 @@ struct Child {
 
     int poll_timeout_ms() const {
         if (reaped) return 0;
-        if (deadline == Clock::time_point::max()) return signals ? -1 : kChildCheckMs;
+        if (deadline == Clock::time_point::max()) return signals && !(spec && spec->enforce_wall_limit && !monitor) ? -1 : kChildCheckMs;
         const auto left = chrono::ceil<chrono::milliseconds>(deadline - Clock::now());
-        const int max_wait_ms = signals ? numeric_limits<int>::max() : kChildCheckMs;
+        // Without a monitor, wake often enough to measure CPU time.
+        const bool measures_cpu = spec && spec->enforce_wall_limit && !monitor && !spec->external_time;
+        const int max_wait_ms = signals && !measures_cpu ? numeric_limits<int>::max() : kChildCheckMs;
         return static_cast<int>(clamp<long long>(left.count(), 0, max_wait_ms));
     }
 };
@@ -267,7 +302,7 @@ bool transfer(Child& child, int input, int output, Fd& to_child, Fd& from_child)
         if (child.reaped && !child.group_done) {
             child.group_done = true;
             child.cleanup = cleanup_group(child.pid);
-            child.cleanup.reaped += 1 + child.extra_reaped;
+            child.cleanup.reaped += 1 + child.extra_reaped + child.jail_members;
             if (child.cancel_seen && child.spec->on_cleanup)
                 child.spec->on_cleanup(child.cleanup.clean ? "CLEANED" : "FAILED", child.cleanup.reaped,
                                        child.cleanup.remaining);
@@ -410,12 +445,14 @@ RunResult execute(const RunSpec& spec, RunnerSignals* signals, ResourceMonitor* 
         (!spec.skip_task_limit && !prepare_limit(RLIMIT_NPROC, kMaxUserTasks, kMaxUserTasks, task_limit)))
         return failed;
 
-    Fd child_input, to_child, from_child, child_output, error_read, error_write;
+    Fd child_input, to_child, from_child, child_output, error_read, error_write, result_read, result_write;
     if (!make_pipe(child_input, to_child) || !make_pipe(from_child, child_output) ||
         !make_pipe(error_read, error_write) || !nonblocking(to_child.get()) ||
-        !nonblocking(from_child.get())) return failed;
+        !nonblocking(from_child.get()) ||
+        (spec.jailed && (!make_pipe(result_read, result_write) || !nonblocking(result_read.get()))))
+        return failed;
 
-    const auto deadline = spec.enforce_wall_limit ? Clock::now() + chrono::milliseconds(spec.tl_ms)
+    const auto deadline = spec.enforce_wall_limit ? Clock::now() + chrono::milliseconds(wall_limit_ms(spec.tl_ms))
                                                  : Clock::time_point::max();
     struct sigaction child_interrupt{};
     child_interrupt.sa_handler = SIG_DFL;
@@ -423,12 +460,23 @@ RunResult execute(const RunSpec& spec, RunnerSignals* signals, ResourceMonitor* 
     const pid_t supervisor = getpid();
     pid_t pid = fork();
     if (pid == 0) {
-        if ((!spec.stop_with_supervisor ||
-             (prctl(PR_SET_PDEATHSIG, SIGKILL, 0, 0, 0) == 0 && getppid() == supervisor)) &&
-            setpgid(0, 0) == 0 && (!signals || sigaction(SIGINT, &child_interrupt, nullptr) == 0) &&
+        bool ready = (!spec.stop_with_supervisor ||
+                      // PID 1 of a jail has no parent in its own namespace. getppid() is then 0.
+                      (prctl(PR_SET_PDEATHSIG, SIGKILL, 0, 0, 0) == 0 &&
+                       (spec.jailed || getppid() == supervisor))) &&
+                     setpgid(0, 0) == 0;
+        if (ready && spec.jailed) {
+            // This process is PID 1 of the jail. It stays as init. The program is its child.
+            const pid_t program = fork();
+            if (program > 0) run_jail_init(program, result_write.get());
+            ready = program == 0;
+        }
+        if (ready && (!signals || sigaction(SIGINT, &child_interrupt, nullptr) == 0) &&
             (!dir || fchdir(dir_fd) == 0) && dup2(child_input.get(), 0) >= 0 &&
             dup2(child_output.get(), 1) >= 0 && redirect(err, write_flags, 2) &&
             close_range(3, ~0U, CLOSE_RANGE_CLOEXEC) == 0 &&
+            // Before the address-space limit: the trace set-up must not run out of memory.
+            (!spec.jailed || trace_memory_requests()) &&
             // SIGXCPU at the soft limit, SIGKILL at the hard limit.
             setrlimit(RLIMIT_CPU, &cpu_limit) == 0 && setrlimit(RLIMIT_AS, &address_limit) == 0 &&
             (spec.skip_task_limit || setrlimit(RLIMIT_NPROC, &task_limit) == 0)) {
@@ -452,12 +500,13 @@ RunResult execute(const RunSpec& spec, RunnerSignals* signals, ResourceMonitor* 
         return child.collect(0) && child.reaped ? failed : RunResult{"IE", 0, 0, false};
     }
     if (spec.on_started) spec.on_started(pid);
-    if (monitor) monitor->watch(pid, deadline, spec.ml_kb);
+    if (monitor) monitor->watch(pid, deadline, spec.ml_kb, 0, spec.enforce_wall_limit ? spec.tl_ms : 0);
     const auto fallback = monitor && spec.enforce_wall_limit ? deadline + kMonitorDeadlineFallback : deadline;
     Child child{pid, fallback, signals, monitor};
     child.cancel = spec.cancel;
     child.control_fd = spec.control_fd;
     child.spec = &spec;
+    result_write.reset();
     const bool transferred = transfer(child, input, output, to_child, from_child);
     const long sampled_peak_kb = monitor ? monitor->peak_kb() : 0;
     const bool monitor_expired = monitor && monitor->expired();
@@ -473,8 +522,19 @@ RunResult execute(const RunSpec& spec, RunnerSignals* signals, ResourceMonitor* 
         return {"IE", 0, 0, child.cleanup.clean, child.cancel_seen, child.cleanup.reaped, child.cleanup.remaining};
     if (signals && signals->stopping())
         return {"IE", 0, 0, child.cleanup.clean, child.cancel_seen, child.cleanup.reaped, child.cleanup.remaining};
+    // In a jail the helper reaped init. The program's own result comes through the pipe.
+    // A KILL that ended init too leaves no result, and the status of init stays.
+    JailExit program_exit{};
+    bool memory_denied = false;
+    if (spec.jailed && read_bytes(result_read.get(), &program_exit, sizeof program_exit) == sizeof program_exit) {
+        child.status = program_exit.status;
+        child.usage = program_exit.usage;
+        memory_denied = program_exit.memory_denied;
+    }
     const auto& usage = child.usage;
     const int status = child.status;
+    // A program that could not get memory and then failed has hit the memory limit.
+    const bool crashed = WIFSIGNALED(status) || WEXITSTATUS(status) != 0;
 
     // Add before the division, so that truncation does not lose 1 ms.
     long long cpu_us = (usage.ru_utime.tv_sec + usage.ru_stime.tv_sec) * 1000000LL +
@@ -485,7 +545,7 @@ RunResult execute(const RunSpec& spec, RunnerSignals* signals, ResourceMonitor* 
                                   result.cpu_ms + kCpuTickToleranceMs >= spec.tl_ms;
     if (child.timed_out || monitor_expired || cpu_limit_signal || result.cpu_ms > spec.tl_ms)
         result.exit = "TLE";
-    else if (child.memory_hit || result.peak_kb > spec.ml_kb)
+    else if (child.memory_hit || result.peak_kb > spec.ml_kb || (memory_denied && crashed))
         result.exit = "MLE";
     else if (WIFSIGNALED(status))
         result.exit = "SIG:" + to_string(WTERMSIG(status));
