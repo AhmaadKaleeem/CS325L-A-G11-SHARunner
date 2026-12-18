@@ -89,8 +89,9 @@ class Cancel(Base):
         hold = [self.submit(i + 1) for i in range(2)]
         self.compiled(2)
         for sid in hold: self.run_one(sid, 1, 'ok', HOLD_SECONDS)
+        time.sleep(0.5)  # Both jobs hold the slots. The next SUB must wait in the queue.
         late = self.submit(50)
-        time.sleep(0.3)
+        time.sleep(0.2)
         self.cancel(late)
         frames = self.s.reply.all(6)
         got = {f[1] for f in frames if f[0] == 'COMPILED'}
