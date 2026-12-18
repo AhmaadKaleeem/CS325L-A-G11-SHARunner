@@ -1,6 +1,6 @@
 # Roadmap
 
-The [integration ownership](integration-contracts.md) and [approval register](decisions.md) govern this proposed roadmap. Runner M1–M4 have [local WSL evidence](testing.md). Full service integration and delivery dates remain open. See [academic project material](academic/README.md) for the course calendar question.
+The [integration ownership](integration-contracts.md) and [approval register](decisions.md) govern this roadmap. The current checkout has [WSL evidence](testing.md) for the three-service judge and Qt supervisor. The shared xv6 image, EXP-04 results, and approval of the recorded specification changes remain open.
 
 | Gate | Ahmad | Haris | Sherbaz | Exit evidence |
 |---|---|---|---|---|

@@ -1,5 +1,18 @@
 # Testing
 
+## Integrated build
+
+Build from the repository root in WSL Ubuntu as an unprivileged user. Root CTest registers the real Runner–Checker test and the Runner–Checker–Contest–Scorer test. The latter also exercises Qt supervisor startup and shutdown when Qt 6 is available.
+
+```sh
+cmake -S . -B build
+cmake --build build -j4
+ctest --test-dir build -R '^(runner_checker|full_stack|shell)$' --output-on-failure
+LOAD=200 ctest --test-dir build -R '^runner_checker$' -V
+```
+
+Stop other judge sessions first. Tests that use `/tmp/sharunner` share a CTest resource lock within one build. Avoid running them concurrently from separate build directories.
+
 Use the [mocks](integration-contracts.md#independent-mocks) before service integration. Run process, timer and signal tests on Linux. The full academic acceptance cases remain planned.
 
 ## Runner IPC evidence (G11-A-M2)
@@ -38,7 +51,7 @@ Run `ctest --test-dir build-m2 -R '^(signals|runner_ipc)$' -V` in WSL Ubuntu. Bo
 | CT-10, Runner SIGINT | The live Runner inherited blocked SIGINT and SIGCHLD. It unblocked both. SIGINT during a TERM-resistant run reaped the child and stopped Runner in 516.6–518.3 ms. Runner did not dispatch the queued test. The three session FIFOs remained. |
 | AT-02 regression | The live Runner returned TLE in 1,001.8–1,002.1 ms across five runs and reaped the child before replying. |
 
-These tests cover the Runner side of CT-10 and child reaping for CT-13. The GUI shutdown handshake remains pending. Instructor approval for `wait4(-1, ..., WNOHANG)` remains pending under ADR-002.
+These tests cover the Runner side of CT-10 and child reaping for CT-13. See the full-stack evidence below for the GUI shutdown handshake. Instructor approval for `wait4(-1, ..., WNOHANG)` remains pending under ADR-002.
 
 ## Runner thread evidence (G11-A-M4)
 
@@ -152,13 +165,11 @@ Run `ctest --test-dir <build> -R 'runner_custom|runcode'`. `runner_custom` sends
 
 `tests/integration/runner_checker_test.py` starts the real Runner and the real Checker on shared FIFOs. The test acts as Contest (it sends `SUB` and reads `VERDICT`) and as the GUI (Checker stdin and stdout). Nothing else is mocked.
 
-Build the Runner and the Checker, then run the test in WSL Ubuntu. The test uses `/tmp/sharunner` and refuses to run while that directory exists.
+Build from the repository root, then run the test in WSL Ubuntu. The test uses `/tmp/sharunner` and refuses to run while that directory exists.
 
 ```sh
-cmake -S . -B build/runner && cmake --build build/runner
-cmake -S checker -B build/checker && cmake --build build/checker
-python3 tests/integration/runner_checker_test.py build/runner/sharunner-runner \
-    build/checker/sharunner-checker build/checker/sha-compare
+cmake -S . -B build && cmake --build build
+ctest --test-dir build -R '^runner_checker$' -V
 ```
 
 Verified on 19 December 2026. All 12 cases passed in three consecutive runs of about 3 s each.
@@ -176,4 +187,19 @@ Verified on 19 December 2026. All 12 cases passed in three consecutive runs of a
 | Cancel of a running submission | `CANCEL_ACK ... STOPPED` |
 | After all cases | Both services still run and judge a new submission |
 
-This test does not cover Contest, Scoreboard, the Qt main window or coordinated shutdown. Those need Sherbaz's modules.
+See `full_stack` for Contest, Scorer, and coordinated Qt supervisor shutdown.
+
+## Contest, Scorer, Shell and Full-Stack evidence (G11-S-M1 to M7, G3)
+
+Verified on 19 December 2026 in WSL2 Ubuntu (GCC 15.2, CMake 4.2.3, Qt 6.10.2):
+
+- **Scorer and Contest (`contest/`)** cover scoring, scorer replay, Cancel races, late rejection, and atomic standings save. The burst test checks 300 unique forwarded submissions and 300 terminal updates. It also stops the scorer and verifies replay and reaping.
+- **Contest sanitizer runs** passed all three standalone tests under ASan+UBSan and TSan. The ASan run set `ASAN_OPTIONS=detect_leaks=0`.
+- **Qt Shell (`shell`):** Offscreen Qt tests covered scoreboard updates, Cancel and cleanup reporting, panel-before-`RELEASE` ordering, and window close. The supervisor refused an existing session directory. With real services, the UI showed `IE (0/3)` after Runner death and `Interrupted` after Checker death.
+- **Full stack (`full_stack`):** Real services scored submissions, replayed scorer history, handled Cancel, and rejected late admission. During active judging, SIGINT shut down the Qt supervisor and its descendants and removed the session FIFOs. The standings snapshot survived removal of the session root.
+- **Shutdown soak** passed 20 consecutive runs with `ctest --test-dir build -R '^full_stack$' --repeat until-fail:20 --output-on-failure`. The GUI installs its signal handlers before starting services.
+- **WSLg smoke test** opened the window with the Wayland backend. SIGINT exited successfully, preserved the standings snapshot, and removed the session root.
+- **EXP-03 (`experiments/exp03/`):** 72 trials and 6,660 job records verified by `verify_results.py` and `test_verify_results.py`.
+- **xv6 (`xv6/getrunnablecount.patch`):** Applied to pinned MIT xv6-riscv in WSL. QEMU passed the single-hart `proc[]` scan with four busy children and the normal three-hart `runqtest`. Removing the RUNNABLE decrement made the scan fail. The shared three-syscall image remains pending.
+
+The Runner passed the 1,100-submission compile burst. AT-02 returned TLE in 1,009 ms wall time and reaped the child. The full `runner_fault_resource` suite still fails when the live Runner receives a 64 MiB address-space limit. The custom run can lose its terminal reply while Runner stays alive. The failing case passed by itself. The full project gate remains open.
