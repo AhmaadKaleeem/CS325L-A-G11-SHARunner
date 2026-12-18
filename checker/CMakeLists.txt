@@ -15,7 +15,9 @@ add_compile_options(-Wall -Wextra -Werror)
 
 add_executable(sha-compare src/sha_compare.c)
 
-add_subdirectory(../ipc ipc)
+if(NOT TARGET sharunner_ipc)
+  add_subdirectory(../ipc ipc)
+endif()
 add_library(checker_engine STATIC src/engine.c)
 target_include_directories(checker_engine PUBLIC src)
 target_link_libraries(checker_engine PUBLIC sharunner_ipc)

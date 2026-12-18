@@ -1,11 +1,11 @@
-cmake_minimum_required(VERSION 3.16)
-project(sharunner CXX)
+cmake_minimum_required(VERSION 3.20)
+project(sharunner C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 add_compile_options(-Wall -Wextra)
 include_directories(src)
-enable_testing()
+include(CTest)
 
 find_package(Threads REQUIRED)
 add_library(runner src/runner/execute.cpp src/runner/prepare.cpp src/runner/signals.cpp
@@ -77,7 +77,24 @@ add_test(NAME runner_adversarial_slow COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR
 set_tests_properties(runner_adversarial_slow PROPERTIES TIMEOUT 300 LABELS slow
     ENVIRONMENT "RUNNER=$<TARGET_FILE:sharunner-runner>;ADVERSARIAL_SLOW=1")
 
-# Run Code panel (M7). Needs Qt 6 Widgets. The Runner build above does not.
+add_subdirectory(ipc)
+add_subdirectory(checker)
+add_subdirectory(contest)
+
+# The Qt supervisor locates the services beside its own executable.
+set_target_properties(sharunner-checker sha-compare sharunner-contest sha-score PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+
+if(BUILD_TESTING)
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    add_test(NAME runner_checker COMMAND Python3::Interpreter
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/runner_checker_test.py"
+        $<TARGET_FILE:sharunner-runner> $<TARGET_FILE:sharunner-checker> $<TARGET_FILE:sha-compare>)
+    set_tests_properties(runner_checker PROPERTIES TIMEOUT 180 RESOURCE_LOCK sharunner)
+    set(full_stack_gui_arg "")
+endif()
+
+# Run Code panel (M7). Needs Qt 6 Widgets. The services above do not.
 find_package(Qt6 QUIET COMPONENTS Widgets Test)
 if(Qt6_FOUND)
     set(CMAKE_AUTOMOC ON)
@@ -108,6 +125,34 @@ if(Qt6_FOUND)
     add_test(NAME runcode_extra COMMAND runcode_extra_test)
     set_tests_properties(runcode_extra PROPERTIES TIMEOUT 180
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;RUNNER=$<TARGET_FILE:sharunner-runner>")
+
+    # Main window shell, supervisor, Contest & Scoreboard panel (M7, G3).
+    add_library(shell_ui STATIC
+        src/gui/shell/supervisor_link.cpp
+        src/gui/shell/supervised_runner_link.cpp
+        src/gui/shell/contest_controller.cpp
+        src/gui/shell/contest_panel.cpp
+        src/gui/shell/main_window.cpp)
+    target_link_libraries(shell_ui PUBLIC runcode problems_panel Qt6::Widgets)
+
+    add_executable(sharunner-gui src/gui/shell/main.cpp)
+    target_link_libraries(sharunner-gui shell_ui)
+    set(full_stack_gui_arg $<TARGET_FILE:sharunner-gui>)
+
+    add_executable(shell_test tests/gui/shell_test.cpp)
+    target_link_libraries(shell_test shell_ui Qt6::Test)
+    target_compile_definitions(shell_test PRIVATE TEST_PROBLEMS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/checker/problems")
+    add_test(NAME shell COMMAND shell_test)
+    set_tests_properties(shell PROPERTIES TIMEOUT 60 RESOURCE_LOCK sharunner
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 else()
     message(STATUS "Qt 6 not found: the Run Code panel is not built")
+endif()
+
+if(BUILD_TESTING)
+    add_test(NAME full_stack COMMAND Python3::Interpreter
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/full_stack_test.py"
+        $<TARGET_FILE:sharunner-runner> $<TARGET_FILE:sharunner-checker> $<TARGET_FILE:sha-compare>
+        $<TARGET_FILE:sharunner-contest> $<TARGET_FILE:sha-score> ${full_stack_gui_arg})
+    set_tests_properties(full_stack PROPERTIES TIMEOUT 90 RESOURCE_LOCK sharunner)
 endif()
