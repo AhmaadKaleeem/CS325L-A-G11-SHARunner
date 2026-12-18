@@ -143,3 +143,7 @@ Use identical configured arrivals and durations for each policy in a comparison.
 ## Adversarial and isolation evidence
 
 Run `ctest --test-dir <build> -R 'runner_adversarial|runner_isolation'`. `runner_adversarial` sends hostile frames and cancel races. `runner_isolation` runs programs that signal the helper and the Runner, and a fork bomb under `ulimit -u 1500`. `runner_adversarial_slow` sends 1,100 frames and has the label `slow`. Run `scripts/quality-gate.sh` for the sanitizer and soak checks. See [reliability](reliability.md).
+
+### Custom runs and the Run Code panel
+
+Run `ctest --test-dir <build> -R 'runner_custom|runcode'`. `runner_custom` sends `CUSTOM` frames to the real Runner: echo, Python, compile error, time limit, exit code, cancel, bad stage path and repeated id. `runcode` runs 28 headless tests with `QT_QPA_PLATFORM=offscreen`: frame splitter, controller event orders, theme contrast, highlighter and panel states. `runcode_integration` drives the real Runner through the panel controller. It includes the "GUI never blocks" check (a 10 ms timer never late by 100 ms). These tests need Qt 6 Widgets and Test.

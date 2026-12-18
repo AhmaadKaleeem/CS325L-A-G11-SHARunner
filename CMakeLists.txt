@@ -57,6 +57,38 @@ set_tests_properties(runner_isolation PROPERTIES TIMEOUT 120
 add_test(NAME runner_limits COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/tests/runner/adversarial/limits_test.py)
 set_tests_properties(runner_limits PROPERTIES TIMEOUT 120
     ENVIRONMENT "RUNNER=$<TARGET_FILE:sharunner-runner>")
+# Custom run: the GUI path with CUSTOM on stdin and CUSTOM_RESULT, CUSTOM_CE, LIMIT and CLEANUP on stdout.
+add_test(NAME runner_custom COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/tests/runner/adversarial/custom_test.py)
+set_tests_properties(runner_custom PROPERTIES TIMEOUT 120
+    ENVIRONMENT "RUNNER=$<TARGET_FILE:sharunner-runner>")
 add_test(NAME runner_adversarial_slow COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/tests/runner/adversarial/protocol_test.py Backpressure)
 set_tests_properties(runner_adversarial_slow PROPERTIES TIMEOUT 300 LABELS slow
     ENVIRONMENT "RUNNER=$<TARGET_FILE:sharunner-runner>;ADVERSARIAL_SLOW=1")
+
+# Run Code panel (M7). Needs Qt 6 Widgets. The Runner build above does not.
+find_package(Qt6 QUIET COMPONENTS Widgets Test)
+if(Qt6_FOUND)
+    set(CMAKE_AUTOMOC ON)
+    add_library(runcode STATIC
+        src/gui/runcode/frame_splitter.cpp src/gui/runcode/runner_link.cpp src/gui/runcode/run_text.cpp src/gui/runcode/run_controller.cpp
+        src/gui/runcode/runner_client.cpp src/gui/runcode/theme.cpp src/gui/runcode/syntax_highlighter.cpp
+        src/gui/runcode/code_editor.cpp src/gui/runcode/run_code_panel.cpp)
+    target_link_libraries(runcode PUBLIC Qt6::Widgets)
+
+    add_executable(sharunner-runcode src/gui/runcode/main.cpp)
+    target_link_libraries(sharunner-runcode runcode)
+
+    add_executable(runcode_test tests/gui/runcode_test.cpp)
+    target_link_libraries(runcode_test runcode Qt6::Test)
+    add_test(NAME runcode COMMAND runcode_test)
+    set_tests_properties(runcode PROPERTIES TIMEOUT 60 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+    # Real Runner: round trip, compile error, time limit, cancel, and a GUI that never stalls.
+    add_executable(runcode_integration_test tests/gui/runcode_integration_test.cpp)
+    target_link_libraries(runcode_integration_test runcode Qt6::Test)
+    add_test(NAME runcode_integration COMMAND runcode_integration_test)
+    set_tests_properties(runcode_integration PROPERTIES TIMEOUT 120
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;RUNNER=$<TARGET_FILE:sharunner-runner>")
+else()
+    message(STATUS "Qt 6 not found: the Run Code panel is not built")
+endif()

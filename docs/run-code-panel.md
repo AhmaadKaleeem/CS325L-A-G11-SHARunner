@@ -149,7 +149,7 @@ One `.hpp` and one `.cpp` per class, in `src/gui/runcode/`. Use `std::` in heade
 | `RunCodePanel` | The view. It emits `runRequested` and `cancelRequested`. |
 | `RunController` | The state machine. It keeps one run id and drops events with other ids. The first terminal event for an id wins. |
 | `RunnerClient` | Wraps `QProcess`. It splits frames on LF with a 4096-byte limit. |
-| `IRunnerLink` | One interface. `RunnerClient` and the test `FakeRunner` implement it. |
+| `RunnerLink` | One interface. `RunnerClient` and the test `FakeLink` implement it. |
 | `CodeEditor`, `SyntaxHighlighter` | `QPlainTextEdit` with line numbers. Rules for C, C++ and Python. |
 | `Theme` | One QSS template. Tokens above fill it. |
 
@@ -172,3 +172,10 @@ One `.hpp` and one `.cpp` per class, in `src/gui/runcode/`. Use `std::` in heade
 2. The panel treats "Finished" as the custom-run success. No Accepted verdict exists for custom runs.
 3. Window close during a run asks "Stop the run and close?". Sherbaz owns coordinated shutdown. See DEC-14.
 4. Run enables only after the Runner reports READY after a restart.
+
+## Built state
+
+- Code: `src/gui/runcode/`. Targets: `runcode` (library), `sharunner-runcode` (stand-alone window), `runcode_test` and `runcode_integration_test`. CMake builds them only when Qt 6 Widgets is found.
+- **One Running state.** The protocol has no event between compile and run for a custom job. The panel shows one "Running…" state, not separate Compiling and Running states. A `CUSTOM_COMPILED` event from the Runner would allow both. This is an open item for the owners.
+- The Runner now implements `CUSTOM`. It does not remove `<root>/run/<id>/` after a custom run. The panel removes only its own `stage/<id>/` directory.
+- Reduced motion: set `SHARUNNER_REDUCED_MOTION=1` to stop the running-dot pulse.
