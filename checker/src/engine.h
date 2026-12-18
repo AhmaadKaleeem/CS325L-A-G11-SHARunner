@@ -6,11 +6,13 @@
 #include <stdint.h>
 #include "sharunner/ipc.h"
 
-#define ENGINE_KEY_LEN 64
+#define ENGINE_KEY_LEN IPC_KEY_LEN
+#define ENGINE_TO_GUI 2 /* engine_pop: the GUI's copy of a VERDICT */
 
 typedef struct {
     char key[ENGINE_KEY_LEN + 1];
-    uint32_t total; /* number of tests */
+    uint32_t total;   /* number of tests */
+    uint32_t samples; /* tests 1..samples may be shown to the user */
     int trim;
 } engine_problem;
 
@@ -44,10 +46,11 @@ void engine_cancel(engine *g, const char *id, const char *request);
 int engine_queued(const engine *g);
 /* Takes one queued comparison; 0 if none. Every taken job needs engine_compare_done. */
 int engine_next_job(engine *g, engine_job *job);
-/* verdict is IPC_AC, IPC_WA or IPC_IE. */
-void engine_compare_done(engine *g, const char *id, int verdict);
+/* verdict is IPC_AC, IPC_WA or IPC_IE; line is the first differing line of a WA. */
+void engine_compare_done(engine *g, const char *id, int verdict, uint32_t line);
 
-/* Takes the next frame to send (RUN, VERDICT, RELEASE or CANCEL_ACK); 0 if none. */
+/* Takes the next frame to send; 0 if none. A VERDICT comes twice: 1 for Contest, then
+ * ENGINE_TO_GUI. EVAL, TEST, RELEASE and CANCEL_ACK are for the GUI. */
 int engine_pop(engine *g, ipc_msg *out);
 
 #endif

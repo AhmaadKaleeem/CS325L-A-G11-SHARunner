@@ -61,6 +61,20 @@ static ssize_t read_text(const char *path, char *buf, size_t cap) {
     return n;
 }
 
+/* The optional `samples` file: how many leading tests the user may see. None by default. */
+static int read_samples(const char *path, uint32_t inputs, uint32_t *out) {
+    char text[16], *end;
+    struct stat st;
+    unsigned long n;
+    *out = 0;
+    if (lstat(path, &st) != 0) return errno == ENOENT ? 0 : -1;
+    if (read_text(path, text, sizeof text) < 1 || text[0] < '0' || text[0] > '9') return -1;
+    n = strtoul(text, &end, 10);
+    if ((*end != '\0' && strcmp(end, "\n") != 0) || n > inputs) return -1;
+    *out = (uint32_t)n;
+    return 0;
+}
+
 static int publish_one(const char *dir, const char *key, engine_problem *p) {
     char from[PATH_LEN], to[PATH_LEN], mode[16];
     struct dirent *d;
@@ -83,13 +97,17 @@ static int publish_one(const char *dir, const char *key, engine_problem *p) {
     if (!(files = opendir(from))) return -1;
     while ((d = readdir(files))) {
         size_t n = strlen(d->d_name);
-        if (d->d_name[0] == '.' || strcmp(d->d_name, "mode") == 0) continue;
+        if (d->d_name[0] == '.' || strcmp(d->d_name, "mode") == 0 ||
+            strcmp(d->d_name, "samples") == 0 || strcmp(d->d_name, "statement.txt") == 0)
+            continue;
         files_seen++;
         if (n > 3 && strcmp(d->d_name + n - 3, ".in") == 0) inputs++;
     }
     closedir(files);
     /* anything but the pairs 1..inputs would mean a test is silently dropped */
     if (inputs == 0 || files_seen != 2 * inputs) return -1;
+    snprintf(from, sizeof from, "%s/%s/samples", dir, key);
+    if (read_samples(from, inputs, &p->samples) != 0) return -1;
 
     snprintf(to, sizeof to, SHARUNNER_ROOT "/tests/%s", key);
     if (mkdir(to, 0700) != 0 && errno != EEXIST) return -1;

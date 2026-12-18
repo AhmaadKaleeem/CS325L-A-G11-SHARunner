@@ -42,6 +42,11 @@ This proposed interface uses LF-delimited frames on QProcess stdin (commands) an
 | Runner → GUI | `CUSTOM_RESULT\|id\|exit\|ms\|kb\|out_path`, `CUSTOM_CE\|id\|diagnostics_path` | Custom completion or preparation diagnostics |
 | Checker → GUI | `QUEUE_STATUS\|pending\|active` | Queue counts reported by dispatcher after SIGUSR1 |
 | Checker → GUI | `RELEASE\|id` | Comparisons ended and Checker has closed Runner artifacts |
+| Checker → GUI | `EVAL\|id\|problem\|total` | An evaluation exists. `problem` is `-` with total 0 when none was resolved (CE, unknown problem) |
+| Checker → GUI | `TEST\|id\|test\|AC/WA/TLE/MLE/RE/IE\|line\|out_path` | One test decided, sent before `RELEASE`. `line` is the first differing line of a WA. For hidden tests `line` is 0 and `out_path` is `-` |
+| Checker → GUI | `VERDICT\|id\|verdict\|passed/total` | Copy of the Contest verdict, sent after it and before `RELEASE` |
 | GUI → Runner | `RELEASE\|id` | Relay after Checker RELEASE or STOPPED and GUI consumption, or after trusted Checker exit and GUI consumption |
 
 On accepted judged cancellation GUI immediately relays to both Checker and Runner and tracks their independent acknowledgments and cleanup. The route never waits for a detached comparator before requesting OS termination. The terminal race rule lives in [state machines](state-machines.md). Remaining panel display payloads and scorer report encoding are open under DEC-15. No new FIFO is proposed.
+
+Panel rules (proposed, DEC-16). The GUI must read Checker's stdout continuously, since a full pipe stops the Checker. It reads a sample's `out_path` while handling `TEST`, before relaying `RELEASE`; it follows no link and reads only a regular file. After Cancel no `EVAL`, `TEST` or `VERDICT` is queued for the id, but lines already queued may still arrive and the GUI ignores them. Hiding hidden tests is display policy, not isolation: a submitted program runs as the same user and can read the published tests and print them during a sample test.

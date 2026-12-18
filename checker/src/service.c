@@ -56,7 +56,7 @@ static void wake_io(void) {
 }
 
 /* AC or WA only from a clean exit with an exact report; everything else is IE. */
-static int run_compare(const engine_job *job) {
+static int run_compare(const engine_job *job, uint32_t *line) {
     char expected[256], report[64];
     size_t used = 0, digits;
     ssize_t n;
@@ -92,20 +92,23 @@ static int run_compare(const engine_job *job) {
     if (strcmp(report, "AC\n") == 0) return IPC_AC;
     if (strncmp(report, "WA line=", 8) != 0) return IPC_IE;
     digits = strspn(report + 8, "0123456789");
-    return digits && strcmp(report + 8 + digits, "\n") == 0 ? IPC_WA : IPC_IE;
+    if (!digits || strcmp(report + 8 + digits, "\n") != 0) return IPC_IE;
+    *line = (uint32_t)strtoul(report + 8, 0, 10);
+    return IPC_WA;
 }
 
 /* Lock held. */
-static void finish_compare(const engine_job *job, int verdict) {
-    engine_compare_done(results, job->id, verdict);
+static void finish_compare(const engine_job *job, int verdict, uint32_t line) {
+    engine_compare_done(results, job->id, verdict, line);
     active_cmp--;
     wake_io();
 }
 
 static void *comparator(void *arg) {
-    int verdict = run_compare(arg);
+    uint32_t line = 0;
+    int verdict = run_compare(arg, &line);
     pthread_mutex_lock(&lock);
-    finish_compare(arg, verdict);
+    finish_compare(arg, verdict, line);
     pthread_mutex_unlock(&lock); /* nothing shared is touched after this */
     free(arg);
     return 0;
@@ -152,7 +155,7 @@ static void *dispatcher(void *unused) {
         pthread_sigmask(SIG_UNBLOCK, &handled, 0);
         if (!got) {
             pthread_mutex_lock(&lock);
-            finish_compare(job ? job : &next, IPC_IE);
+            finish_compare(job ? job : &next, IPC_IE, 0);
             pthread_mutex_unlock(&lock);
         }
     }
@@ -165,11 +168,12 @@ static void flush(ipc_writer *w) {
     if (e != IPC_OK && e != IPC_ERR_AGAIN) broken = 1;
 }
 
-static void send_msg(const ipc_msg *m) {
+static void send_msg(const ipc_msg *m, int gui_copy) {
     static char frame[IPC_MAX_FRAME + 1];
-    ipc_writer *w = m->op == IPC_RUN ? &to_runner : m->op == IPC_VERDICT ? &to_contest : &to_gui;
+    int judged = m->op == IPC_VERDICT && !gui_copy;
+    ipc_writer *w = m->op == IPC_RUN ? &to_runner : judged ? &to_contest : &to_gui;
     ipc_channel ch = m->op == IPC_RUN ? IPC_CHECKER_TO_RUNNER
-                   : m->op == IPC_VERDICT ? IPC_CHECKER_TO_CONTEST : IPC_CHECKER_TO_GUI;
+                   : judged ? IPC_CHECKER_TO_CONTEST : IPC_CHECKER_TO_GUI;
     size_t len;
     if (ipc_format(ch, m, frame, sizeof frame, &len) != IPC_OK ||
         ipc_writer_push(w, frame, len, SEND_DEADLINE_MS) != IPC_OK) {
@@ -191,7 +195,7 @@ static int send_results(int no_new_runs) {
         got = engine_pop(results, &m);
         pthread_mutex_unlock(&lock);
         if (!got) return 1;
-        if (!(no_new_runs && m.op == IPC_RUN)) send_msg(&m);
+        if (!(no_new_runs && m.op == IPC_RUN)) send_msg(&m, got == ENGINE_TO_GUI);
     }
 }
 
@@ -223,7 +227,7 @@ static void send_status(ipc_op op, uint32_t pending, uint32_t active) {
     m.pending = pending;
     m.active = active;
     strcpy(m.session, session);
-    send_msg(&m);
+    send_msg(&m, 0);
 }
 
 static int open_fifo(const char *name, int *fd) {

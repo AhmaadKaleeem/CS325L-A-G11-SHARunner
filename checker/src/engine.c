@@ -13,7 +13,11 @@ typedef struct eval {
     uint32_t test, passed;
     int cmp;
     int verdict; /* -1 while undecided; once set it never changes */
-    int send_run, send_verdict, send_release, send_ack;
+    int send_eval, send_test, send_run, send_verdict, send_gui_verdict, send_release, send_ack;
+    /* the TEST event still to be sent, kept apart: the next test may already be under way */
+    uint32_t reported, shown_line;
+    int shown_verdict;
+    char shown_path[IPC_MAX_FRAME];
     char request[IPC_TOKEN_LEN + 1]; /* set once the id is cancelled */
     /* last accepted frames, to tell an identical duplicate from a conflicting one */
     int compile;
@@ -61,7 +65,7 @@ static int cancelled(const eval *e) { return e->request[0] != '\0'; }
 /* The evaluation is over and no comparator holds it. */
 static void announce(eval *e) {
     if (cancelled(e)) e->send_ack = 1; /* STOPPED releases the leases by itself */
-    else e->send_verdict = e->send_release = 1;
+    else e->send_verdict = e->send_gui_verdict = e->send_release = 1;
 }
 
 static eval *add(engine *g, const char *id) {
@@ -74,8 +78,22 @@ static eval *add(engine *g, const char *id) {
     return e;
 }
 
+/* Records the outcome of the current test for the GUI, once. Output and line number are passed on
+ * only for sample tests: a hidden test's output could echo its input. */
+static void report(eval *e, int verdict, uint32_t line) {
+    int sample;
+    if (e->test == 0 || e->reported == e->test || e->send_run) return; /* never started */
+    sample = e->test <= e->problem.samples;
+    e->reported = e->test;
+    e->send_test = 1;
+    e->shown_verdict = verdict;
+    e->shown_line = sample ? line : 0;
+    strcpy(e->shown_path, sample && e->res_test == e->test ? e->out : "-");
+}
+
 static void decide(eval *e, int verdict) {
     if (e->verdict >= 0) return;
+    report(e, verdict, 0);
     e->verdict = verdict;
     e->send_run = 0;
     if (e->cmp == CMP_QUEUED) e->cmp = CMP_NONE;
@@ -95,6 +113,7 @@ static void compiled(engine *g, const ipc_msg *m) {
     }
     e = add(g, m->id);
     if (!e) return; /* out of memory: Contest's fallback IE covers this id */
+    e->send_eval = 1;
     e->compile = m->compile;
     strcpy(e->bin, m->path);
 
@@ -158,7 +177,8 @@ void engine_cancel(engine *g, const char *id, const char *request) {
     if (!e && !(e = add(g, id))) return;
     if (cancelled(e)) return;
     strcpy(e->request, request);
-    e->send_run = e->send_verdict = e->send_release = 0;
+    e->send_eval = e->send_test = e->send_run = 0;
+    e->send_verdict = e->send_gui_verdict = e->send_release = 0;
     if (e->verdict < 0) e->verdict = IPC_IE; /* closes the evaluation; never sent */
     if (e->cmp == CMP_QUEUED) e->cmp = CMP_NONE;
     if (e->cmp == CMP_NONE) announce(e);
@@ -184,34 +204,58 @@ int engine_next_job(engine *g, engine_job *job) {
     return 1;
 }
 
-void engine_compare_done(engine *g, const char *id, int verdict) {
+void engine_compare_done(engine *g, const char *id, int verdict, uint32_t line) {
     eval *e = find(g, id);
     if (!e || e->cmp != CMP_RUNNING) return;
     e->cmp = CMP_NONE;
     if (e->verdict >= 0) announce(e); /* decided meanwhile: this report is discarded */
-    else if (verdict != IPC_AC) decide(e, verdict == IPC_WA ? IPC_WA : IPC_IE);
-    else if (++e->passed == e->problem.total) decide(e, IPC_AC);
-    else next_test(e);
+    else if (verdict == IPC_WA) {
+        report(e, IPC_WA, line);
+        decide(e, IPC_WA);
+    } else if (verdict != IPC_AC)
+        decide(e, IPC_IE);
+    else {
+        report(e, IPC_AC, 0);
+        if (++e->passed == e->problem.total) decide(e, IPC_AC);
+        else next_test(e);
+    }
 }
 
 int engine_pop(engine *g, ipc_msg *out) {
     eval *e;
     for (e = g->head; e; e = e->next) {
-        if (!e->send_run && !e->send_verdict && !e->send_release && !e->send_ack) continue;
+        if (!e->send_eval && !e->send_test && !e->send_run && !e->send_verdict &&
+            !e->send_gui_verdict && !e->send_release && !e->send_ack)
+            continue;
         memset(out, 0, sizeof *out);
         strcpy(out->id, e->id);
-        if (e->send_run) {
+        if (e->send_eval) {
+            e->send_eval = 0;
+            out->op = IPC_EVAL;
+            strcpy(out->key, e->problem.total ? e->problem.key : "-");
+            out->total = e->problem.total;
+        } else if (e->send_test) {
+            e->send_test = 0;
+            out->op = IPC_TEST_DONE;
+            out->test = e->reported;
+            out->verdict = e->shown_verdict;
+            out->line = e->shown_line;
+            strcpy(out->path, e->shown_path);
+        } else if (e->send_run) {
             e->send_run = 0;
             out->op = IPC_RUN;
             out->test = e->test;
             snprintf(out->path, sizeof out->path, "/tmp/sharunner/tests/%s/%u.in",
                      e->problem.key, (unsigned)e->test);
-        } else if (e->send_verdict) {
-            e->send_verdict = 0;
+        } else if (e->send_verdict || e->send_gui_verdict) {
+            int gui = !e->send_verdict; /* Contest's first */
+            if (gui) e->send_gui_verdict = 0;
+            else e->send_verdict = 0;
             out->op = IPC_VERDICT;
             out->verdict = e->verdict;
             out->passed = e->passed;
             out->total = e->problem.total;
+            return gui ? ENGINE_TO_GUI : 1;
         } else if (e->send_release) {
             e->send_release = 0;
             out->op = IPC_RELEASE;

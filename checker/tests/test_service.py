@@ -49,6 +49,21 @@ class Lines:
         return line.decode()
 
 
+class GuiLines(Lines):
+    """The GUI stream without the panel's events, which are kept aside in `panel`."""
+
+    def __init__(self, fd):
+        super().__init__(fd)
+        self.panel = []
+
+    def next(self, timeout=10.0):
+        while (line := super().next(timeout)) is not None:
+            if not line.startswith(("EVAL|", "TEST|", "VERDICT|")):
+                return line
+            self.panel.append(line)
+        return None
+
+
 class Checker:
     def __init__(self, problems, compare=COMPARE):
         self.fifo = {}
@@ -61,7 +76,7 @@ class Checker:
                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE)
         self.run = Lines(self.fifo["checker_to_runner"])
         self.contest = Lines(self.fifo["checker_to_contest"])
-        self.gui = Lines(self.proc.stdout.fileno())
+        self.gui = GuiLines(self.proc.stdout.fileno())
 
     def runner(self, line):
         os.write(self.fifo["runner_to_checker"], (line + "\n").encode())
@@ -115,13 +130,16 @@ def no_children(pid):
     return False
 
 
-def problem(directory, key, cases, mode=None):
+def problem(directory, key, cases, mode=None, samples=None):
     (directory / key).mkdir(parents=True)
     for number, (given, expected) in enumerate(cases, 1):
         (directory / key / f"{number}.in").write_bytes(given)
         (directory / key / f"{number}.out").write_bytes(expected)
     if mode:
         (directory / key / "mode").write_text(mode + "\n")
+    if samples is not None:
+        (directory / key / "samples").write_text(samples)
+        (directory / key / "statement.txt").write_text("Add the two numbers.\n")
 
 
 def judge(c, sid, key, outputs, exit_kind="EXIT:0"):
@@ -195,6 +213,15 @@ def scenarios(problems):
           [f"VERDICT|{s}|AC|2/2" for s in many])
     check("parallel releases", sorted(c.gui.next() for _ in many), [f"RELEASE|{s}" for s in many])
     check("comparators reaped", no_children(c.proc.pid), True)
+
+    # G11-H-M7: what the Problems and Tests panel is told. Test 1 of "two" is a sample.
+    shown = [line for line in c.gui.panel if "2" * 32 in line]
+    check("panel events", shown, [
+        f"EVAL|{'2' * 32}|two|2",
+        f"TEST|{'2' * 32}|1|AC|0|{ROOT}/run/{'2' * 32}/test-1.out",
+        f"TEST|{'2' * 32}|2|WA|0|-",
+        f"VERDICT|{'2' * 32}|WA|1/2",
+    ])
 
     # AT-05 / CT-08: Runner dies mid-evaluation
     down = "f" * 32
@@ -366,6 +393,13 @@ def bad_problems(work):
         check(f"{name} problem refused", (c.gui.next(), c.proc.wait(timeout=10)), (None, 1))
         c.stop()
 
+    for name, samples in [("too-many", "2\n"), ("negative", "-1\n"), ("words", "one\n"), ("blank", "")]:
+        directory = work / f"samples-{name}"
+        problem(directory, "p", [(b"1\n", b"1\n")], samples=samples)
+        c = Checker(directory)
+        check(f"{name} sample count refused", (c.gui.next(), c.proc.wait(timeout=10)), (None, 1))
+        c.stop()
+
 
 def main():
     if ROOT.exists():
@@ -377,7 +411,7 @@ def main():
             work = Path(tmp)
             problems = work / "problems"
             problem(problems, "sum-01", [(b"2 3\n", b"5\n")])
-            problem(problems, "two", [(b"a\n", b"1\n"), (b"b\n", b"2\n")])
+            problem(problems, "two", [(b"a\n", b"1\n"), (b"b\n", b"2\n")], samples="1\n")
             problem(problems, "strict", [(b"a\n", b"1\n")], "exact")
             scenarios(problems)
             shutil.rmtree(ROOT / "stage")
