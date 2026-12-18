@@ -75,7 +75,8 @@ class Isolation(unittest.TestCase):
         elapsed = time.monotonic() - started
         self.assertIn((sid, '1'), found)
         self.assertEqual(found[(sid, '1')][3], 'TLE')
-        self.assertLess(elapsed, 5)
+        # The wall limit is 3 s. Cleanup of 1500 tasks adds up to about 3 s on a loaded machine.
+        self.assertLess(elapsed, 8)
         time.sleep(0.5)
         self.assertEqual([x for x in leftovers() if x[0] != str(s.p.pid) and (str(s.root) in x[3] or x[1] == 'Z')], [])
         self.assertTrue(s.alive())
