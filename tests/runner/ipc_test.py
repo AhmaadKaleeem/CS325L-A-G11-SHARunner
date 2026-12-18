@@ -151,9 +151,10 @@ def run_case(binary, root):
                 def run(test, path):
                     return f'RUN|{submission}|{test}|{path}\n'.encode()
 
-                os.write(checker, sub + run(1, tests / '..' / 'unpublished') +
+                os.write(checker, sub + run(5, tests / '..' / 'unpublished') +
                          run(1, input_file) + run(1, input_file) + run(2, tests / 'link') +
                          run(3, input_file) + run(4, tests / 'cap'))
+                assert receive() == ['RES', submission, '5', 'IE', '0', '0', '-']  # path outside tests/
                 for test in ('1', '2', '3', '4'):
                     message = receive()
                     assert message[:3] == ['RES', submission, test], message

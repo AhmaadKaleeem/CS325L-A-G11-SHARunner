@@ -131,11 +131,11 @@ class Pipes(RunnerCase):
             self.assertEqual(self.wait_res(k)[3], 'IE')
         self.assertAlive()
 
-    def test_m2_input_outside_tests_dir_is_dropped_without_reply(self):
-        # Design: the Runner drops a RUN whose path leaves tests/. The Checker gets no RES.
+    def test_m2_input_outside_tests_dir_gets_ie(self):
+        # The Runner answers IE for a RUN whose path leaves tests/, so the Checker does not wait.
         sid = self.build(C_HEAD + 'int main(){return 0;}')
         self.session.wk(f'RUN|{sid}|1|/etc/passwd\n')
-        self.assertEqual(self.session.reply.all(1.5), [])
+        self.assertEqual(self.wait_res(1)[3], 'IE')
         self.assertAlive()
 
 

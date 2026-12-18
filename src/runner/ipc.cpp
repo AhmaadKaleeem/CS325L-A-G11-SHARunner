@@ -230,10 +230,12 @@ public:
     bool run(const vector<string>& message) {
         int ordinal;
         if (message.size() != 4 || message[0] != "RUN" || !valid_id(message[1]) ||
-            !positive(message[2], ordinal) || !under(message[3], root_ + "/tests/")) return true;
+            !positive(message[2], ordinal)) return true;
         const string& id = message[1];
         const auto found = submissions_.find(id);
         if (found == submissions_.end() || cancelled_.count(id)) return true;
+        // A path outside tests/ gets IE, so the peer does not wait for a reply.
+        if (!under(message[3], root_ + "/tests/")) return replies_.push("RES|" + id + "|" + message[2] + "|IE|0|0|-\n");
         Submission& sub = found->second;
         // The peer asked for a run that has no program. Answer IE, so it does not wait.
         if (!sub.program.ok) return replies_.push("RES|" + id + "|" + message[2] + "|IE|0|0|-\n");
@@ -542,6 +544,7 @@ bool run_service(const string& root) {
 }  // namespace
 
 int main(int argc, char* argv[]) {
+    signal(SIGPIPE, SIG_IGN);  // First, so an early broken pipe cannot kill the Runner.
     if (getuid() == 0 || geteuid() == 0) {
         fputs("Runner requires an unprivileged user.\n", stderr);
         return 1;
