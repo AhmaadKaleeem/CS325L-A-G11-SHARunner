@@ -51,7 +51,7 @@ set_tests_properties(runner_adversarial PROPERTIES TIMEOUT 120
 # Isolation: hostile programs cannot signal the Runner and a fork bomb ends. The process cap protects the host
 # if isolation fails.
 add_test(NAME runner_isolation COMMAND bash -c "ulimit -u 1500; exec python3 \"$0\"" ${CMAKE_CURRENT_SOURCE_DIR}/tests/runner/adversarial/isolation_test.py)
-set_tests_properties(runner_isolation PROPERTIES TIMEOUT 120
+set_tests_properties(runner_isolation PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE
     ENVIRONMENT "RUNNER=$<TARGET_FILE:sharunner-runner>")
 # Verdicts: MLE for denied memory, CPU time decides TLE under load, orphaned Runner stops.
 add_test(NAME runner_limits COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/tests/runner/adversarial/limits_test.py)

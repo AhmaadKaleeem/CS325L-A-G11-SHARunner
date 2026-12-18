@@ -57,6 +57,10 @@ class Framing(RunnerCase):
         self.assertAlive()
 
     def test_m2_overlong_frame_without_lf_does_not_grow_memory_without_bound(self):
+        # Sanitizers keep freed blocks in a quarantine, so RSS is not a valid measure there.
+        with open(f'/proc/{self.session.p.pid}/maps') as maps:
+            if any(name in maps.read() for name in ('libasan', 'libtsan')):
+                self.skipTest('RSS is not meaningful under a sanitizer')
         rss0 = int(open(f'/proc/{self.session.p.pid}/statm').read().split()[1])
         for _ in range(64):
             self.session.wk(b'x' * 65536)
