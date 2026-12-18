@@ -185,5 +185,6 @@ The Runner and the panel do not send or use `CUSTOM_COMPILED` yet. Add it to `do
 
 - Code: `src/gui/runcode/`. Targets: `runcode` (library), `sharunner-runcode` (stand-alone window), `runcode_test` and `runcode_integration_test`. CMake builds them only when Qt 6 Widgets is found.
 - **One Running state.** The protocol has no event between compile and run for a custom job. The panel shows one "Running…" state, not separate Compiling and Running states. A `CUSTOM_COMPILED` event from the Runner would allow both. The owners agreed to add it. See "Agreed with the owners".
-- The Runner now implements `CUSTOM`. It does not remove `<root>/run/<id>/` after a custom run. The panel removes only its own `stage/<id>/` directory.
+- The Runner now implements `CUSTOM`. The panel removes `stage/<id>/` and `run/<id>/` after it reads the result.
+- **Output limit.** The panel shows the first 256 KiB of the output. The Runner stops a program that writes more than 8 MiB and reports IE. The panel then shows "Internal error". A separate output-limit verdict is an open item.
 - Reduced motion: set `SHARUNNER_REDUCED_MOTION=1` to stop the running-dot pulse.

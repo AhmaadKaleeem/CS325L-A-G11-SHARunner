@@ -2,6 +2,7 @@
 
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QRandomGenerator>
 
 using namespace std;
@@ -12,6 +13,13 @@ QString newId() {
     auto* random = QRandomGenerator::system();
     return QStringLiteral("%1%2").arg(random->generate64(), 16, 16, QLatin1Char('0'))
                                  .arg(random->generate64(), 16, 16, QLatin1Char('0'));
+}
+
+// Remove the Runner run directory after the output is read. Only a directory named for the run id goes.
+void removeRunDir(const QString& path, const QString& id) {
+    if (path == QLatin1String("-")) return;
+    QDir dir = QFileInfo(path).dir();
+    if (dir.dirName() == id) dir.removeRecursively();
 }
 
 // Read at most kOutputCapBytes. A cut inside a UTF-8 sequence drops the partial character.
@@ -80,7 +88,7 @@ void RunController::start(const RunRequest& request) {
     timeLimitMs_ = request.timeLimitMs;
     memoryLimitKb_ = request.memoryLimitKb;
     QString source, input;
-    if (!stage(request, source, input)) {
+    if (!stage(request, source, input) || source.contains(QLatin1Char('|')) || input.contains(QLatin1Char('|'))) {
         RunOutcome outcome;
         outcome.verdict = Verdict::InternalError;
         id_.clear();
@@ -129,6 +137,7 @@ void RunController::onFrame(const QStringList& f) {
         outcome.verdict = Verdict::CompileError;
         qint64 total = 0;
         outcome.diagnostics = readCapped(f[2], &total, &outcome.truncated);
+        removeRunDir(f[2], id_);
         finish(outcome);
     } else if (f[0] == QLatin1String("CUSTOM_RESULT") && f.size() == 6) {
         RunOutcome outcome;
@@ -136,15 +145,17 @@ void RunController::onFrame(const QStringList& f) {
         outcome.cpuMs = f[3].toInt();
         outcome.memoryKb = f[4].toLongLong();
         outcome.output = readCapped(f[5], &outcome.outputBytes, &outcome.truncated);
+        removeRunDir(f[5], id_);
         outcome.limitMs = timeLimitMs_;
         outcome.limitKb = memoryLimitKb_;
+        bool numeric = false;
         if (code == QLatin1String("EXIT:0")) outcome.verdict = Verdict::Finished;
         else if (code.startsWith(QLatin1String("EXIT:"))) {
-            outcome.verdict = Verdict::RuntimeError;
-            outcome.exitCode = code.mid(5).toInt();
+            outcome.exitCode = code.mid(5).toInt(&numeric);
+            outcome.verdict = numeric && outcome.exitCode > 0 ? Verdict::RuntimeError : Verdict::InternalError;
         } else if (code.startsWith(QLatin1String("SIG:"))) {
-            outcome.verdict = Verdict::RuntimeError;
-            outcome.signal = code.mid(4).toInt();
+            outcome.signal = code.mid(4).toInt(&numeric);
+            outcome.verdict = numeric && outcome.signal > 0 ? Verdict::RuntimeError : Verdict::InternalError;
         } else if (code == QLatin1String("TLE")) outcome.verdict = Verdict::TimeLimit;
         else if (code == QLatin1String("MLE")) outcome.verdict = Verdict::MemoryLimit;
         else outcome.verdict = Verdict::InternalError;
