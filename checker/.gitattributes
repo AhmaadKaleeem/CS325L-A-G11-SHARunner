@@ -1,0 +1,2 @@
+# Read on Linux by the Checker: no CRLF, whatever the checkout machine.
+problems/** text eol=lf

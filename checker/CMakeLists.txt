@@ -59,3 +59,5 @@ if(BUILD_TESTING)
             $<TARGET_FILE:sharunner-checker> $<TARGET_FILE:sha-compare>)
   set_tests_properties(service PROPERTIES TIMEOUT 120)
 endif()
+
+add_subdirectory(panel)

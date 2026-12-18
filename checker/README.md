@@ -1,7 +1,7 @@
 # Checker and Test Manager
 
 `sharunner-checker` judges submissions; `sha-compare` compares one test's output.
-Covers G11-H-M1 to M5 and the Checker's part of Cancel and Clean Kill.
+Covers G11-H-M1 to M5 and M7 and the Checker's part of Cancel and Clean Kill.
 
 ## Build and test (Linux)
 
@@ -55,6 +55,19 @@ Shutdown waits until `active_cmp == 0` before `STOPPED`.
 `fixtures/proctree <processes> <depth> [ignore-term]` builds a controlled process tree for the Cancel
 checks; without arguments it reads the same words from stdin.
 
-## Not built yet
+## Problems and Tests panel
 
-The Qt panel. The cache experiment is in [experiment/](experiment/README.md).
+`panel/` is a Qt 6 widget, `ProblemsPanel`, for the main window to embed. It is built when Qt 6 is
+installed (`qt6-base-dev`). The host passes every Checker stdout line to `feedLine` and reports a
+dead service with `serviceError`; `panel.hpp` states the ordering it must keep with `RELEASE`.
+
+```sh
+build/checker/panel/sharunner-panel-demo checker/problems
+```
+
+Sample tests show input, expected output, the program's output and the first differing line. Hidden
+tests show only their result. This hides them in the display; it does not stop a submitted program,
+running as the same user, from reading the published test files.
+
+The panel has been tested with recorded Checker lines, not yet inside the main window or with a real
+Runner. The cache experiment is in [experiment/](experiment/README.md).
