@@ -58,3 +58,25 @@ The table shows means across seeds 11, 29, and 47 for the 200-job workloads.
 FCFS had the lowest mean wait and turnaround at all five sampled job counts. At 200 jobs, RR 10 ms reduced mean time to first dispatch by 85%. Its mean turnaround increased by 76%. RR 100 ms had the lowest mean wait and turnaround among the three RR settings.
 
 [Charts (PNG)](results/wsl-ahmad/scheduling.png) · [Charts (PDF)](results/wsl-ahmad/scheduling.pdf) · [Summary CSV](results/wsl-ahmad/summary.csv) · [Raw slice trace](results/wsl-ahmad/slices.csv)
+
+## Second run: three workloads, eight seeds
+
+The [second run](results/wsl-ahmad-2/environment.json) used `workloads.py`. It has three workloads: `burst` (the first run's shape), `spread` (jobs arrive over time at 90% load) and `mixed` (90% short jobs of 5–30 ms and 10% long jobs of 400–800 ms). It ran 1,440 paired policy trials with eight seeds, three repeats and job counts 10, 25, 50, 100 and 200. That gave 110,880 job results and 341,694 measured slices. The workers were pinned to CPUs 4 and 6. Other test jobs ran on the same machine while the run was in progress, so absolute times may be inflated. Every policy ran on the same workload and seed.
+
+[verify_results.py](verify_results.py) recomputes queue order, CPU budgets, two-slot overlap, makespan, throughput and every mean in `summary.csv` from the raw traces. It passed on this run. The 25 tests in `test_verify_results.py` also pass.
+
+Mean queue wait for 200 jobs, in ms:
+
+| Policy | burst | spread | mixed |
+|---|---:|---:|---:|
+| FCFS | 3,932 | 657 | 4,009 |
+| RR 10 ms | 7,860 | 2,062 | 2,171 |
+| RR 50 ms | 5,734 | 1,026 | 1,803 |
+| RR 100 ms | 4,823 | 842 | 1,987 |
+
+- FCFS has the lowest mean wait for `burst` and `spread`. This matches the first run.
+- `mixed` reverses the result. Short jobs wait behind long jobs under FCFS. All three RR settings cut mean wait by 46% to 55%. RR 50 ms is best.
+- A smaller quantum always gives a faster first dispatch. For `burst` at 200 jobs, RR 10 ms starts the average job after 661 ms. FCFS needs 3,932 ms.
+- The spread between seeds is large for `spread` and `mixed`. See the `sd_seed_*` columns in `summary.csv` before you compare two policies that are close.
+
+[Charts (PNG)](results/wsl-ahmad-2/scheduling.png) · [Charts (PDF)](results/wsl-ahmad-2/scheduling.pdf) · [Summary CSV](results/wsl-ahmad-2/summary.csv) · [Raw slice trace](results/wsl-ahmad-2/slices.csv)
