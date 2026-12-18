@@ -1,12 +1,21 @@
 #undef NDEBUG
 #include "runner/execute.hpp"
 
+#include <sys/prctl.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
 #include <cassert>
 #include <cerrno>
+#include <csignal>
+#include <chrono>
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <thread>
+#include <vector>
+
+#include "runner/resource_monitor.hpp"
 
 using namespace std;
 
@@ -21,11 +30,151 @@ static RunResult sh(const char* script, long tl_ms = 5000, long ml_kb = 262144) 
     return run({"sh", "-c", script}, tl_ms, ml_kb);
 }
 
+static void check_duplex_pipes() {
+    char temporary[] = "/tmp/sharunner-duplex-XXXXXX";
+    assert(mkdtemp(temporary));
+    const string dir = temporary;
+    const string data(512 * 1024, 'i');
+    ofstream(dir + "/input", ios::binary) << data;
+    const RunSpec spec{{"python3", "-c",
+                        "import os, stat, sys\n"
+                        "assert all(stat.S_ISFIFO(os.fstat(fd).st_mode) for fd in (0, 1))\n"
+                        "sys.stdout.buffer.write(b'o' * (512 * 1024))\n"
+                        "sys.stdout.buffer.write(sys.stdin.buffer.read())"},
+                       dir, "input", "output", "", 5000, 262144};
+    assert(execute(spec).exit == "EXIT:0");
+    ifstream output(dir + "/output", ios::binary);
+    const string actual{istreambuf_iterator<char>(output), istreambuf_iterator<char>()};
+    assert(actual == string(512 * 1024, 'o') + data);
+    filesystem::remove_all(dir);
+}
+
+// True when the process is gone or only a zombie that awaits its parent.
+static bool stopped(long pid) {
+    ifstream stat("/proc/" + to_string(pid) + "/stat");
+    string line;
+    if (!getline(stat, line)) return true;
+    return line.substr(line.rfind(')') + 2, 1) == "Z";
+}
+
+// A descendant ignores SIGTERM and writes its PID to a file. Returns the run and that PID.
+static RunResult run_with_descendant(const char* tail, long tl_ms, long& descendant) {
+    char temporary[] = "/tmp/sharunner-group-XXXXXX";
+    assert(mkdtemp(temporary));
+    const string dir = temporary;
+    const string script = "(trap '' TERM; sleep 30) & echo $! > " + dir + "/pid; " + tail;
+    const auto start = chrono::steady_clock::now();
+    RunSpec spec{{"sh", "-c", script}, "", "", "", "", tl_ms, 262144};
+    spec.enforce_wall_limit = true;
+    const RunResult result = execute(spec);
+    const auto elapsed = chrono::duration_cast<chrono::milliseconds>(chrono::steady_clock::now() - start);
+    fprintf(stderr, "  elapsed %lld ms\n", static_cast<long long>(elapsed.count()));
+    assert(elapsed.count() < wall_limit_ms(tl_ms) + 1500);
+    ifstream(dir + "/pid") >> descendant;
+    assert(descendant > 1);
+    filesystem::remove_all(dir);
+    return result;
+}
+
+static void check_group_cleanup() {
+    long descendant = 0;
+    // The program exits but its descendant keeps running and holds stdout.
+    RunResult left = run_with_descendant("exit 0", 5000, descendant);
+    assert(left.exit == "EXIT:0" && left.group_clean && stopped(descendant));
+    // The program loops past the limit and its descendant ignores SIGTERM.
+    RunResult loop = run_with_descendant("while :; do :; done", 1000, descendant);
+    assert(loop.exit == "TLE" && loop.group_clean && stopped(descendant));
+}
+
+// A descendant leaves the group with setsid() and ignores SIGTERM. The program exits after it started.
+static void check_session_escape() {
+    char temporary[] = "/tmp/sharunner-session-XXXXXX";
+    assert(mkdtemp(temporary));
+    const string dir = temporary;
+    const string script =
+        "python3 -c 'import os, signal, time\nos.setsid()\nsignal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+        "open(\"" + dir + "/pid\", \"w\").write(str(os.getpid()))\ntime.sleep(30)' & "
+        "while [ ! -s " + dir + "/pid ]; do sleep 0.01; done";
+    RunSpec spec{{"sh", "-c", script}, "", "", "", "", 5000, 262144};
+    spec.enforce_wall_limit = true;
+    const RunResult result = execute(spec);
+    long descendant = 0;
+    ifstream(dir + "/pid") >> descendant;
+    assert(descendant > 1);
+    assert(result.exit == "EXIT:0" && result.group_clean && result.reaped >= 2 && stopped(descendant));
+    filesystem::remove_all(dir);
+}
+
+static void check_cancel_and_limit_hooks() {
+    // Cancel: the group ignores SIGTERM. TERMINATING comes first, then CLEANED.
+    int control[2];
+    assert(pipe(control) == 0);
+    bool cancel = false;
+    vector<string> phases;
+    RunSpec spec{{"sh", "-c", "trap '' TERM; (trap '' TERM; sleep 30) & while :; do sleep 1; done"},
+                 "", "", "", "", 20000, 262144};
+    spec.enforce_wall_limit = true;
+    spec.control_fd = control[0];
+    spec.cancel = &cancel;
+    spec.on_control = [&] {
+        char byte;
+        if (read(control[0], &byte, 1) == 1) cancel = true;
+        return false;
+    };
+    spec.on_cleanup = [&](const char* phase, int reaped, int remaining) {
+        phases.push_back(string(phase) + ":" + to_string(reaped) + ":" + to_string(remaining));
+    };
+    thread canceller([&] {
+        usleep(300000);
+        (void)!write(control[1], "x", 1);
+    });
+    const auto start = chrono::steady_clock::now();
+    const RunResult result = execute(spec);
+    canceller.join();
+    const auto elapsed = chrono::duration_cast<chrono::milliseconds>(chrono::steady_clock::now() - start);
+    fprintf(stderr, "  cancel after %lld ms\n", static_cast<long long>(elapsed.count()));
+    assert(result.cancelled && result.group_clean && result.reaped >= 1 && result.remaining == 0);
+    assert(elapsed.count() >= 300 && elapsed.count() < 1500);
+    assert(phases.size() == 2 && phases[0] == "TERMINATING:0:0" && phases[1].rfind("CLEANED:", 0) == 0);
+    close(control[0]);
+    close(control[1]);
+
+    // Early limit report: TLE comes through the hook once, at the moment of termination.
+    vector<string> limits;
+    RunSpec loop{{"sh", "-c", "while :; do :; done"}, "", "", "", "", 300, 262144};
+    loop.enforce_wall_limit = true;
+    loop.on_limit = [&](const char* verdict) { limits.push_back(verdict); };
+    assert(execute(loop).exit == "TLE" && limits == vector<string>{"TLE"});
+
+    // Early MLE: the monitor sees the memory and the program is stopped before it ends by itself.
+    ResourceMonitor monitor;
+    assert(monitor.start());
+    limits.clear();
+    RunSpec memory{{"python3", "-c", "x = b'a' * (100 * 1024 * 1024)\nimport time\ntime.sleep(10)"},
+                   "", "", "", "", 20000, 51200};
+    memory.enforce_wall_limit = true;
+    memory.on_limit = [&](const char* verdict) { limits.push_back(verdict); };
+    const auto memory_start = chrono::steady_clock::now();
+    const RunResult over = execute(memory, nullptr, &monitor);
+    const auto memory_ms =
+        chrono::duration_cast<chrono::milliseconds>(chrono::steady_clock::now() - memory_start).count();
+    fprintf(stderr, "  early MLE after %lld ms\n", static_cast<long long>(memory_ms));
+    assert(over.exit == "MLE" && limits == vector<string>{"MLE"} && memory_ms < 3000);
+}
+
 int main() {
+    // Adopt orphaned descendants, as the Runner service does.
+    assert(prctl(PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0) == 0);
+    check_duplex_pipes();
+    check_group_cleanup();
+    check_session_escape();
+    check_cancel_and_limit_hooks();
     RunResult ok = run({"/bin/true"});
     assert(ok.exit == "EXIT:0" && ok.peak_kb > 0);
     assert(run({"/bin/false"}).exit == "EXIT:1");
+    assert(execute({{"/bin/cat"}, "", "/dev/null", "/dev/null", "", 1000, 65536}).exit == "EXIT:0");
     assert(sh("kill -SEGV $$").exit == "SIG:11");
+    assert(sh("kill -XCPU $$").exit == "SIG:" + to_string(SIGXCPU));
     assert(run({"/no/such/file"}).exit == "IE");
     assert(run({}).exit == "IE");
     assert(execute({{"/bin/true"}, "/no/such/dir", "", "", "", 1000, 65536}).exit == "IE");

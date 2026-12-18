@@ -1,6 +1,6 @@
 # Roadmap
 
-The [integration ownership](integration-contracts.md) and [approval register](decisions.md) govern this proposed roadmap. Design and contracts are written. Application implementation has not started. Delivery dates are not fixed. See [academic project material](academic/README.md) for the course calendar question.
+The [integration ownership](integration-contracts.md) and [approval register](decisions.md) govern this proposed roadmap. Runner M1–M4 have [local WSL evidence](testing.md). Full service integration and delivery dates remain open. See [academic project material](academic/README.md) for the course calendar question.
 
 | Gate | Ahmad | Haris | Sherbaz | Exit evidence |
 |---|---|---|---|---|

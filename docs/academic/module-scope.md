@@ -199,13 +199,16 @@ See [optional research](../research/README.md).
 
 | Module | Status | Viva-ready |
 |---|---|---|
-| G0 | not started | no |
-| R1 to R7 | not started | no |
-| X1 | not started | no |
-| G1, G2, G3 | not started | no |
+| G0 | Runner baseline and proposed contracts available. Team approval pending. | partial |
+| R1 to R4 | Runner implementation verified in WSL. Shared integration and rubric approvals pending. | Runner demo ready |
+| R5 | Two Runner slots verified over real FIFOs in WSL. Integrated CT-13 pending. | Runner demo ready |
+| R6 | Live experiment and graphs for review under DEC-09. | review pending |
+| R7 | Implementation pending. | no |
+| X1 | Implementation pending. | no |
+| G1, G2, G3 | Direct-child shutdown and Runner FIFO tests available. Group acceptance pending. | partial |
 | RS | not started | no |
 
-Nothing is implemented. A design in this document is not an implementation.
+See the [test evidence](../testing.md) for the verified Runner scope.
 
 ## Open items
 

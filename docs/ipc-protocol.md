@@ -5,11 +5,13 @@
 | FIFO | Producer → Consumer | Frames |
 |---|---|---|
 | `contest_to_runner.fifo` | Contest → Runner | `SUB\|id\|lang\|src_path\|tl_ms\|ml_kb` |
-| `runner_to_checker.fifo` | Runner → Checker | `COMPILED\|id\|OK/CE\|bin_path`, `RES\|id\|test\|exit\|ms\|kb\|out_path` |
+| `runner_to_checker.fifo` | Runner → Checker | `COMPILED\|id\|OK/CE/IE\|bin_path`, `RES\|id\|test\|exit\|ms\|kb\|out_path` |
 | `checker_to_runner.fifo` | Checker → Runner | `RUN\|id\|test\|in_path` |
 | `checker_to_contest.fifo` | Checker → Contest | `VERDICT\|id\|AC/WA/TLE/MLE/RE/CE/IE\|passed/total` |
 
-Proposed additive Runner → Checker frame: `LIMIT|id|test|TLE/MLE`. LIMIT may precede final RES and carries no usage metrics.
+Proposed additive Runner → Checker frame: `LIMIT|id|test|TLE/MLE`. The Runner sends it when it starts to terminate the program, before the final RES. It carries no usage metrics. TLE means the CPU time reached the limit, or the elapsed time reached `2 × limit + 1 s` for a program that sleeps. MLE means the memory passed the limit, or the kernel refused a large request and the program then failed. See [process management](process-management.md#time-and-memory-verdicts). The send is one non-blocking write. A full FIFO drops it, and RES still follows. `COMPILED|id|IE|-` reports an infrastructure failure of the compile step. The service keeps running. The Runner also sends it when the source file is missing, unreadable or not a regular file. A source that is a symlink or leaves its stage directory gets no reply. A RUN for a submission without a usable program (compile error, compile in progress or infrastructure error) gets `RES|id|test|IE|0|0|-`. A repeated or conflicting SUB or RUN is dropped. The first request stays valid. A bad frame never stops the service for other submissions. When 256 jobs wait for a slot, the Runner stops reading the contest and checker FIFOs until the queue drains. The writers then wait in the FIFO.
+
+Runner control on stdin and stdout (only when stdin is a pipe): `CANCEL|id|request` stops the running test of `id` with TERM, a 500 ms grace period and KILL, and the Runner sends no RES for it. Events are `CLEANUP|id|test|TERMINATING|0|0` then `CLEANUP|id|test|CLEANED/FAILED|reaped|remaining`. A cancel also stops a compile step of `id`, and the Runner sends no COMPILED for it. A cancel for a known submission that does not run sends `CLEANUP|id|0|CLEANED|0|0`. Later RUN frames for that `id` are dropped. A cancel for an unknown `id` sends `CANCEL_ACK|id|request|UNKNOWN`. A repeated cancel is silent.
 
 ## Fields and framing
 
@@ -19,7 +21,7 @@ Proposed additive Runner → Checker frame: `LIMIT|id|test|TLE/MLE`. LIMIT may p
 - `id` is a lowercase 32-hex token minted by Contest. GUI uses the same format for custom-run IDs in a disjoint logical namespace. Reject reuse within a session. `test` is a positive decimal test ordinal. `lang` is `c`, `cpp` or `python`. Limits are positive base-10 integers admitted against configured bounds. Numeric conversion is checked and units are milliseconds and KiB.
 - `bin_path` is the prepared artifact for OK and `-` for CE. `ms` is captured CPU time and `kb` is reported peak RSS, never wall time or virtual size. `out_path` is a completed artifact or `-` when no output is available. `passed/total` counts successful comparisons and the full planned inventory, with `0/0` allowed before discovery (e.g. early CE or IE). Validate `0 ≤ passed ≤ total`.
 - Proposed `exit` values within the existing field are `EXIT:n`, `SIG:n`, `TLE`, `MLE` or `IE`. `EXIT:0` is eligible for comparison. Nonzero exit and unexpected signals map to RE. Managed cancellation uses the control path. Reason and timing evidence belong to Runner.
-- Checker issues one outstanding RUN per submission. There is one attempt per ordinal, no automatic retries. The execution identifier is the tuple `(session,id,test)`. A custom execution uses `test=0` only on control messages. Duplicate messages do not create new work or score events. Conflicting duplicates fail or escalate the active submission.
+- Checker issues one outstanding RUN per submission. There is one attempt per ordinal, no automatic retries. The execution identifier is the tuple `(session,id,test)`. A custom execution uses `test=0` only on control messages. Duplicate messages do not create new work or score events. The Runner drops conflicting duplicates and keeps the first request.
 - Pass artifacts by the allowed paths in [integration](integration-contracts.md). Keep source, test bytes and program output off FIFO messages. A partial record is invalid when its session ends.
 
 ## GUI and QProcess control
@@ -43,3 +45,7 @@ This proposed interface uses LF-delimited frames on QProcess stdin (commands) an
 | GUI → Runner | `RELEASE\|id` | Relay after Checker RELEASE or STOPPED and GUI consumption, or after trusted Checker exit and GUI consumption |
 
 On accepted judged cancellation GUI immediately relays to both Checker and Runner and tracks their independent acknowledgments and cleanup. The route never waits for a detached comparator before requesting OS termination. The terminal race rule lives in [state machines](state-machines.md). Remaining panel display payloads and scorer report encoding are open under DEC-15. No new FIFO is proposed.
+
+## Custom run status
+
+The Runner implements `CUSTOM` (Ahmad, M7). It checks that source and input paths are under `<root>/stage/<id>/`. It drops a repeated id. It sends `CUSTOM_RESULT|id|IE|0|0|-` for an unusable source. The output file is `<root>/run/<id>/output-0`. The Runner does not remove that directory after the run. The GUI uses one Running state, because no event separates compile from run.
