@@ -1,0 +1,475 @@
+{
+  "status": "measured",
+  "started_utc": "2026-12-17T19:57:27.788365+00:00",
+  "kernel": "6.18.33.2-microsoft-standard-WSL2",
+  "machine": "x86_64",
+  "python": "3.14.4",
+  "cpu_model": "11th Gen Intel(R) Core(TM) i7-1165G7 @ 2.80GHz",
+  "allowed_cpus": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7
+  ],
+  "worker_cpus": [
+    0,
+    2
+  ],
+  "worker_core_ids": [
+    [
+      "0",
+      "0"
+    ],
+    [
+      "0",
+      "1"
+    ]
+  ],
+  "cpu_quota": {},
+  "git_head": "96e7cd9008d528ba93886eeb6a5a5f262bed4e36",
+  "git_status": [
+    " M CMakeLists.txt",
+    " M docs/academic/module-scope.md",
+    " M docs/academic/requirements-traceability.md",
+    " M docs/process-management.md",
+    " M docs/testing.md",
+    " M src/runner/execute.cpp",
+    " M src/runner/execute.hpp",
+    " M src/runner/ipc.cpp",
+    " M src/runner/prepare.cpp",
+    " M src/runner/prepare.hpp",
+    " M src/runner/resource_monitor.cpp",
+    " M src/runner/resource_monitor.hpp",
+    " M src/runner/signals.cpp",
+    " M src/runner/signals.hpp",
+    " M tests/runner/ipc_test.py",
+    " M tests/runner/resource_monitor_test.cpp",
+    "?? experiments/",
+    "?? src/runner/execution_client.cpp",
+    "?? src/runner/execution_client.hpp",
+    "?? src/runner/execution_host.cpp",
+    "?? src/runner/execution_host.hpp",
+    "?? src/runner/job_pool.cpp",
+    "?? src/runner/job_pool.hpp",
+    "?? tests/runner/slots_test.py"
+  ],
+  "runner_binary_sha256": "034055581a49727481c6b4adcc94b09466bf7c4dbb10e34602e34ed53b2675cd",
+  "harness_sha256": {
+    "experiment.py": "07cdd0ff6b55c7cadc9cf44939bdf0c9e3ba3ffc9f73ba5dd9eb48c3ad10be69",
+    "plot_results.py": "673f1d209c7129873c2e4a3c454e1da94f13183ef98bfafe294bed3ed0da8452",
+    "runner_session.py": "1ea78753f2c1d13f6b8e298e5645d17752e43f2921ffa1f32839898773e937e6",
+    "slot_worker.py": "ecac522f4d835aa87f81cb3f1298285969ae28c46779ba099f14e2053a998d58",
+    "verify_results.py": "4372421becc792a80a4570b25b7e6e7592166062bbb921a005cf076fea5738bf"
+  },
+  "job_counts": [
+    10,
+    25,
+    50,
+    100,
+    200
+  ],
+  "seeds": [
+    11,
+    29,
+    47
+  ],
+  "cpu_demand_ms": [
+    25,
+    130
+  ],
+  "policies": [
+    [
+      "FCFS",
+      null
+    ],
+    [
+      "RR",
+      10
+    ],
+    [
+      "RR",
+      50
+    ],
+    [
+      "RR",
+      100
+    ]
+  ],
+  "slots": 2,
+  "arrivals": "one batch at 0 ms",
+  "quantum_clock": "worker process CPU time",
+  "metrics_clock": "shared Linux monotonic time",
+  "worker_timeout_s": 900,
+  "runner_worker_pids": [
+    3273,
+    3274
+  ],
+  "trial_order": [
+    [
+      10,
+      11,
+      "FCFS",
+      null
+    ],
+    [
+      10,
+      11,
+      "RR",
+      10
+    ],
+    [
+      10,
+      11,
+      "RR",
+      50
+    ],
+    [
+      10,
+      11,
+      "RR",
+      100
+    ],
+    [
+      10,
+      29,
+      "FCFS",
+      null
+    ],
+    [
+      10,
+      29,
+      "RR",
+      50
+    ],
+    [
+      10,
+      29,
+      "RR",
+      100
+    ],
+    [
+      10,
+      29,
+      "RR",
+      10
+    ],
+    [
+      10,
+      47,
+      "RR",
+      50
+    ],
+    [
+      10,
+      47,
+      "RR",
+      10
+    ],
+    [
+      10,
+      47,
+      "FCFS",
+      null
+    ],
+    [
+      10,
+      47,
+      "RR",
+      100
+    ],
+    [
+      25,
+      11,
+      "FCFS",
+      null
+    ],
+    [
+      25,
+      11,
+      "RR",
+      10
+    ],
+    [
+      25,
+      11,
+      "RR",
+      50
+    ],
+    [
+      25,
+      11,
+      "RR",
+      100
+    ],
+    [
+      25,
+      29,
+      "RR",
+      50
+    ],
+    [
+      25,
+      29,
+      "RR",
+      100
+    ],
+    [
+      25,
+      29,
+      "FCFS",
+      null
+    ],
+    [
+      25,
+      29,
+      "RR",
+      10
+    ],
+    [
+      25,
+      47,
+      "RR",
+      10
+    ],
+    [
+      25,
+      47,
+      "RR",
+      100
+    ],
+    [
+      25,
+      47,
+      "FCFS",
+      null
+    ],
+    [
+      25,
+      47,
+      "RR",
+      50
+    ],
+    [
+      50,
+      11,
+      "RR",
+      50
+    ],
+    [
+      50,
+      11,
+      "RR",
+      100
+    ],
+    [
+      50,
+      11,
+      "RR",
+      10
+    ],
+    [
+      50,
+      11,
+      "FCFS",
+      null
+    ],
+    [
+      50,
+      29,
+      "RR",
+      100
+    ],
+    [
+      50,
+      29,
+      "FCFS",
+      null
+    ],
+    [
+      50,
+      29,
+      "RR",
+      50
+    ],
+    [
+      50,
+      29,
+      "RR",
+      10
+    ],
+    [
+      50,
+      47,
+      "RR",
+      10
+    ],
+    [
+      50,
+      47,
+      "RR",
+      50
+    ],
+    [
+      50,
+      47,
+      "RR",
+      100
+    ],
+    [
+      50,
+      47,
+      "FCFS",
+      null
+    ],
+    [
+      100,
+      11,
+      "FCFS",
+      null
+    ],
+    [
+      100,
+      11,
+      "RR",
+      100
+    ],
+    [
+      100,
+      11,
+      "RR",
+      10
+    ],
+    [
+      100,
+      11,
+      "RR",
+      50
+    ],
+    [
+      100,
+      29,
+      "RR",
+      100
+    ],
+    [
+      100,
+      29,
+      "FCFS",
+      null
+    ],
+    [
+      100,
+      29,
+      "RR",
+      10
+    ],
+    [
+      100,
+      29,
+      "RR",
+      50
+    ],
+    [
+      100,
+      47,
+      "RR",
+      10
+    ],
+    [
+      100,
+      47,
+      "RR",
+      100
+    ],
+    [
+      100,
+      47,
+      "RR",
+      50
+    ],
+    [
+      100,
+      47,
+      "FCFS",
+      null
+    ],
+    [
+      200,
+      11,
+      "RR",
+      10
+    ],
+    [
+      200,
+      11,
+      "RR",
+      100
+    ],
+    [
+      200,
+      11,
+      "FCFS",
+      null
+    ],
+    [
+      200,
+      11,
+      "RR",
+      50
+    ],
+    [
+      200,
+      29,
+      "RR",
+      50
+    ],
+    [
+      200,
+      29,
+      "FCFS",
+      null
+    ],
+    [
+      200,
+      29,
+      "RR",
+      10
+    ],
+    [
+      200,
+      29,
+      "RR",
+      100
+    ],
+    [
+      200,
+      47,
+      "RR",
+      100
+    ],
+    [
+      200,
+      47,
+      "FCFS",
+      null
+    ],
+    [
+      200,
+      47,
+      "RR",
+      10
+    ],
+    [
+      200,
+      47,
+      "RR",
+      50
+    ]
+  ],
+  "worker_exit": "two EXIT:0 results and clean Runner shutdown",
+  "finished_utc": "2026-12-17T20:00:46.210030+00:00"
+}
