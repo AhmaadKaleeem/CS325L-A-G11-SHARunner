@@ -29,14 +29,14 @@ stage asan -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_FLAGS="-fsanitize=address,undefi
 
 echo "== ThreadSanitizer"
 stage tsan -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_FLAGS="-fsanitize=thread -fno-omit-frame-pointer"
-(cd "$gate/tsan" && ctest -R "runner_slots|runner_ipc|resource_monitor" --output-on-failure)
+(cd "$gate/tsan" && ctest -R "runner_slots|runner_ipc|runner_custom|resource_monitor" --output-on-failure)
 
 echo "== slow tests (1100-frame burst)"
 (cd "$gate/plain" && ctest -L slow --output-on-failure)
 
 echo "== soak: $soak_runs runs of the process and slot tests, fail on any flake or leftover"
 for run in $(seq "$soak_runs"); do
-    (cd "$gate/plain" && ctest -R "runner_slots|runner_ipc|runner_isolation|runner_limits" --output-on-failure >/dev/null) \
+    (cd "$gate/plain" && ctest -R "runner_slots|runner_ipc|runner_custom|runner_isolation|runner_limits" --output-on-failure >/dev/null) \
         || { echo "soak run $run failed"; exit 1; }
     if pgrep -f sharunner-runner >/dev/null; then echo "soak run $run left a Runner process"; exit 1; fi
 done
