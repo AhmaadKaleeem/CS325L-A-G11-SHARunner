@@ -285,9 +285,9 @@ private slots:
         link.reply(QStringLiteral("CUSTOM_RESULT|%1|EXIT:0|1|1|-").arg(other));
         link.reply(QStringLiteral("CUSTOM_CE|%1|/x").arg(other));
         link.reply(QStringLiteral("LIMIT|%1|0|TLE").arg(other));
-        QCOMPARE(c.state(), RunState::Running);
+        QCOMPARE(c.state(), RunState::Compiling);
         link.reply(QStringLiteral("CLEANUP|%1|0|CLEANED|0|0").arg(first));  // no cancel asked: ignored
-        QCOMPARE(c.state(), RunState::Running);
+        QCOMPARE(c.state(), RunState::Compiling);
         link.reply(QStringLiteral("CUSTOM_RESULT|%1|EXIT:0|1|1|-").arg(first));
         QCOMPARE(done.count(), 1);
         link.reply(QStringLiteral("CUSTOM_RESULT|%1|TLE|1|1|-").arg(first));  // duplicate
@@ -297,7 +297,7 @@ private slots:
         const QString second = link.lastId();
         QVERIFY(first != second);
         link.reply(QStringLiteral("CUSTOM_RESULT|%1|SIG:11|1|1|-").arg(first));  // old id, new run
-        QCOMPARE(c.state(), RunState::Running);
+        QCOMPARE(c.state(), RunState::Compiling);
         link.reply(QStringLiteral("CUSTOM_RESULT|%1|EXIT:0|1|1|-").arg(second));
         QCOMPARE(done.count(), 2);
     }
@@ -313,7 +313,7 @@ private slots:
             link.reply(withId(QString::fromLatin1(tail), id));
         link.reply(QString());
         QCOMPARE(done.count(), 0);
-        QCOMPARE(c.state(), RunState::Running);
+        QCOMPARE(c.state(), RunState::Compiling);
     }
     void garbageNumbersAndMissingOutputFileGiveAVerdict() {
         FakeLink link;
@@ -384,7 +384,7 @@ private slots:
         c.start(request());  // restarts the Runner
         QCOMPARE(link.starts, 2);
         QCOMPARE(link.sent.size(), 1);
-        QCOMPARE(c.state(), RunState::Running);
+        QCOMPARE(c.state(), RunState::Compiling);
     }
     void runnerCrashWhileTerminating() {
         FakeLink link;
@@ -405,7 +405,7 @@ private slots:
         QCOMPARE(c.state(), RunState::Unavailable);
         link.startable = true;
         c.start(request());
-        QCOMPARE(c.state(), RunState::Running);
+        QCOMPARE(c.state(), RunState::Compiling);
         QCOMPARE(entries(link.dir.filePath("stage")), 1);
     }
     void stageDirIsRemovedOnEveryTerminalEvent() {
@@ -453,7 +453,7 @@ private slots:
         c.start(request());
         // A bare '|' in a path gives too many fields. The Runner drops the frame and the run never ends.
         QVERIFY(link.sent.isEmpty() || link.sent.first().split('|').size() == 7);
-        QVERIFY(c.state() != RunState::Running);
+        QVERIFY(!c.busy());
     }
     void noWatchdogForALostReply() {
         // Gap: nothing times out a lost reply. The panel waits for the Runner for ever.
@@ -461,7 +461,7 @@ private slots:
         RunController c(link);
         c.start(request());
         QTest::qWait(300);
-        QCOMPARE(c.state(), RunState::Running);
+        QCOMPARE(c.state(), RunState::Compiling);
         c.cancel();
         QTest::qWait(300);
         QCOMPARE(c.state(), RunState::Terminating);
@@ -592,13 +592,14 @@ private slots:
         QCOMPARE(o.outputBytes, qint64(kHugeOutputBytes));
         QCOMPARE(o.output.toUtf8().size(), int(kOutputCapBytes));
     }
-    void realOutputOverRunnerFileLimitIsNotInternalError() {
+    void realOutputOverRunnerLimitGivesOutputLimitExceeded() {
         if (!controller_) QSKIP("RUNNER is not set");
-        // The Runner limits the output file near 16 MiB and answers IE.
-        // The panel then says Internal error, not "Output stopped at 256 KB".
+        // The Runner stops a custom program at 8 MiB and answers OLE. The panel keeps the first part.
         const auto o = runToEnd(with("c", writeProgram(kOverFileLimitKb), 20000));
-        QEXPECT_FAIL("", "Output over the Runner file limit shows Internal error", Continue);
-        QCOMPARE(o.verdict, Verdict::Finished);
+        QCOMPARE(o.verdict, Verdict::OutputLimit);
+        QVERIFY(o.truncated);
+        QVERIFY(!o.output.isEmpty());
+        QVERIFY(verdictMessage(o).startsWith(QStringLiteral("Output limit exceeded")));
     }
     void realBinaryUnicodeAndCrlf() {
         if (!controller_) QSKIP("RUNNER is not set");
@@ -626,7 +627,7 @@ private slots:
         controller_->start(with("cpp", "constexpr long f(long n){long a=0;for(long i=0;i<n;i++)a+=i%7;return a;}\n"
                                        "static_assert(f(30000000)>0);\nint main(){}", 5000));
         QTest::qWait(400);
-        QCOMPARE(controller_->state(), RunState::Running);
+        QCOMPARE(controller_->state(), RunState::Compiling);
         controller_->cancel();
         QVERIFY(done.wait(30000));
         QCOMPARE(done[0][0].value<RunOutcome>().verdict, Verdict::Cancelled);

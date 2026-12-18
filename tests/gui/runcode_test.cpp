@@ -112,7 +112,7 @@ private slots:
         RunController c(link);
         QSignalSpy states(&c, &RunController::stateChanged);
         c.start(request());
-        QCOMPARE(c.state(), RunState::Running);
+        QCOMPARE(c.state(), RunState::Compiling);
         QCOMPARE(link.sent.size(), 1);
         const auto f = link.sent[0].split('|');
         QCOMPARE(f.size(), 7);
@@ -205,6 +205,107 @@ private slots:
         link.reply(QStringLiteral("CUSTOM_RESULT|%1|TLE|1003|2048|-").arg(id));
         QCOMPARE(done[0][0].value<RunOutcome>().verdict, Verdict::TimeLimit);
     }
+    // The Runner sends CUSTOM_COMPILED after a good compile. The panel then moves from Compiling to Running.
+    void startEntersCompilingThenCompiledEntersRunning() {
+        FakeLink link;
+        RunController c(link);
+        QSignalSpy states(&c, &RunController::stateChanged);
+        c.start(request());
+        QCOMPARE(c.state(), RunState::Compiling);
+        QVERIFY(c.busy());
+        link.reply(QStringLiteral("CUSTOM_COMPILED|%1").arg(idOf(link)));
+        QCOMPARE(c.state(), RunState::Running);
+        link.reply(QStringLiteral("CUSTOM_COMPILED|%1").arg(idOf(link)));  // a repeat changes nothing
+        QCOMPARE(c.state(), RunState::Running);
+        QCOMPARE(states.size(), 2);
+        QCOMPARE(states[0][0].value<RunState>(), RunState::Compiling);
+        QCOMPARE(states[1][0].value<RunState>(), RunState::Running);
+    }
+    void compiledThenResultEndsRunWithOutput() {
+        FakeLink link;
+        RunController c(link);
+        QSignalSpy done(&c, &RunController::finished);
+        c.start(request());
+        const QString id = idOf(link);
+        link.reply(QStringLiteral("CUSTOM_COMPILED|%1").arg(id));
+        link.reply(QStringLiteral("CUSTOM_RESULT|%1|EXIT:0|5|64|%2").arg(id, writeTemp(link, "out", "ok\n")));
+        QCOMPARE(done.size(), 1);
+        QCOMPARE(done[0][0].value<RunOutcome>().output, QStringLiteral("ok\n"));
+        QCOMPARE(c.state(), RunState::Done);
+    }
+    void compileErrorEndsFromCompilingWithoutRunning() {
+        FakeLink link;
+        RunController c(link);
+        QSignalSpy states(&c, &RunController::stateChanged);
+        QSignalSpy done(&c, &RunController::finished);
+        c.start(request());
+        link.reply(QStringLiteral("CUSTOM_CE|%1|%2").arg(idOf(link), writeTemp(link, "diag", "error\n")));
+        QCOMPARE(done[0][0].value<RunOutcome>().verdict, Verdict::CompileError);
+        QCOMPARE(states.size(), 2);  // Compiling, Done. Never Running.
+        QCOMPARE(states[1][0].value<RunState>(), RunState::Done);
+    }
+    void compiledFromAnotherRunIsIgnored() {
+        FakeLink link;
+        RunController c(link);
+        c.start(request());
+        link.reply(QStringLiteral("CUSTOM_COMPILED|%1").arg(QString(32, 'b')));
+        QCOMPARE(c.state(), RunState::Compiling);
+    }
+    void cancelWhileCompilingStopsTheRun() {
+        FakeLink link;
+        RunController c(link);
+        QSignalSpy done(&c, &RunController::finished);
+        c.start(request());
+        const QString id = idOf(link);
+        c.cancel();
+        QCOMPARE(c.state(), RunState::Terminating);
+        QVERIFY(link.sent.last().startsWith("CANCEL|" + id + "|"));
+        // A late COMPILED frame must not bring the run back to Running.
+        link.reply(QStringLiteral("CUSTOM_COMPILED|%1").arg(id));
+        QCOMPARE(c.state(), RunState::Terminating);
+        link.reply(QStringLiteral("CLEANUP|%1|0|CLEANED|0|0").arg(id));
+        QCOMPARE(done[0][0].value<RunOutcome>().verdict, Verdict::Cancelled);
+    }
+    void cancelWhileRunningStillWorks() {
+        FakeLink link;
+        RunController c(link);
+        c.start(request());
+        link.reply(QStringLiteral("CUSTOM_COMPILED|%1").arg(idOf(link)));
+        c.cancel();
+        QCOMPARE(c.state(), RunState::Terminating);
+    }
+    void outputLimitResultGivesOutputLimitVerdictAndKeepsOutput() {
+        FakeLink link;
+        RunController c(link);
+        QSignalSpy done(&c, &RunController::finished);
+        c.start(request());
+        link.reply(QStringLiteral("CUSTOM_RESULT|%1|OLE|90|2048|%2").arg(idOf(link), writeTemp(link, "out", "partial")));
+        const auto o = done[0][0].value<RunOutcome>();
+        QCOMPARE(o.verdict, Verdict::OutputLimit);
+        QCOMPARE(o.output, QStringLiteral("partial"));
+        QCOMPARE(statusText(RunState::Done, Verdict::OutputLimit), QStringLiteral("Output limit exceeded"));
+        QVERIFY(verdictMessage(o).startsWith(QStringLiteral("Output limit exceeded")));
+        QCOMPARE(statusText(RunState::Compiling, Verdict::None), QStringLiteral("Compiling…"));
+        QCOMPARE(statusText(RunState::Running, Verdict::None), QStringLiteral("Running…"));
+    }
+    void panelShowsCompilingThenRunning() {
+        FakeLink link;
+        RunController c(link);
+        RunCodePanel panel(c);
+        panel.show();
+        panel.editor()->setPlainText("int main(){}");
+        auto* pill = panel.findChild<QLabel*>("statusPill");
+        auto* cancel = panel.findChild<QPushButton*>("cancel");
+        QTest::mouseClick(panel.findChild<QPushButton*>("run"), Qt::LeftButton);
+        QCOMPARE(pill->text(), QStringLiteral("Compiling…"));
+        QVERIFY(cancel->isVisible());
+        QVERIFY(cancel->isEnabled());
+        link.reply(QStringLiteral("CUSTOM_COMPILED|%1").arg(idOf(link)));
+        QCOMPARE(pill->text(), QStringLiteral("Running…"));
+        QVERIFY(cancel->isEnabled());
+        link.reply(QStringLiteral("CUSTOM_RESULT|%1|OLE|1|1|-").arg(idOf(link)));
+        QCOMPARE(pill->text(), QStringLiteral("Output limit exceeded"));
+    }
     void cancelSendsFrameAndEndsOnCleaned() {
         FakeLink link;
         RunController c(link);
@@ -254,7 +355,7 @@ private slots:
         QCOMPARE(done[0][0].value<RunOutcome>().verdict, Verdict::RunnerStopped);
         QCOMPARE(c.state(), RunState::Unavailable);
         c.start(request());  // the next run starts the Runner again
-        QCOMPARE(c.state(), RunState::Running);
+        QCOMPARE(c.state(), RunState::Compiling);
     }
     void runnerThatCannotStartGivesUnavailable() {
         FakeLink link;
@@ -359,8 +460,8 @@ private slots:
         QVERIFY(run->isEnabled());
         QVERIFY(!cancel->isVisible());
         QTest::mouseClick(run, Qt::LeftButton);
-        QCOMPARE(c.state(), RunState::Running);
-        QCOMPARE(pill->text(), QStringLiteral("Running…"));
+        QCOMPARE(c.state(), RunState::Compiling);
+        QCOMPARE(pill->text(), QStringLiteral("Compiling…"));
         QVERIFY(!run->isEnabled());
         QVERIFY(cancel->isEnabled());
         QVERIFY(panel.editor()->isReadOnly());

@@ -18,6 +18,7 @@ QString signalName(int signal) {
 QString statusText(RunState state, Verdict verdict) {
     switch (state) {
     case RunState::Idle: return QStringLiteral("Ready");
+    case RunState::Compiling: return QStringLiteral("Compiling…");
     case RunState::Running: return QStringLiteral("Running…");
     case RunState::Terminating: return QStringLiteral("Stopping…");
     case RunState::Unavailable: return QStringLiteral("SHA Runner is not available.");
@@ -27,6 +28,7 @@ QString statusText(RunState state, Verdict verdict) {
     case Verdict::Finished: return QStringLiteral("Finished");
     case Verdict::TimeLimit: return QStringLiteral("Time limit exceeded");
     case Verdict::MemoryLimit: return QStringLiteral("Memory limit exceeded");
+    case Verdict::OutputLimit: return QStringLiteral("Output limit exceeded");
     case Verdict::RuntimeError: return QStringLiteral("Runtime error");
     case Verdict::CompileError: return QStringLiteral("Compile error");
     case Verdict::Cancelled: return QStringLiteral("Cancelled");
@@ -41,13 +43,14 @@ QString statusText(RunState state, Verdict verdict) {
 
 QString statusTone(RunState state, Verdict verdict) {
     if (state == RunState::Idle) return QStringLiteral("ready");
-    if (state == RunState::Running) return QStringLiteral("running");
+    if (state == RunState::Compiling || state == RunState::Running) return QStringLiteral("running");
     if (state == RunState::Terminating) return QStringLiteral("outline");
     if (state == RunState::Unavailable) return QStringLiteral("runtime_error");
     switch (verdict) {
     case Verdict::Finished: return QStringLiteral("finished");
     case Verdict::CompileError: return QStringLiteral("compile_error");
     case Verdict::TimeLimit:
+    case Verdict::OutputLimit:
     case Verdict::MemoryLimit: return QStringLiteral("limit");
     case Verdict::Cancelled: return QStringLiteral("outline");
     case Verdict::None: return QStringLiteral("ready");
@@ -65,6 +68,9 @@ QString verdictMessage(const RunOutcome& o) {
     case Verdict::MemoryLimit:
         return QStringLiteral("Memory limit exceeded. Your program used more than %1 KB. "
                               "Use less memory, then run again.").arg(withThousands(o.limitKb));
+    case Verdict::OutputLimit:
+        return QStringLiteral("Output limit exceeded. Your program wrote more than 8 MiB, so it was stopped. "
+                              "The first part of the output is shown. Print less output, then run again.");
     case Verdict::RuntimeError:
         if (o.signal > 0)
             return QStringLiteral("Runtime error. The program crashed with signal %1 (%2). "
