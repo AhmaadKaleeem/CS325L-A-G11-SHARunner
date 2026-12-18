@@ -14,7 +14,7 @@ typedef enum {
     F_LANG, F_COMPILE, F_VERDICT, F_KIND, F_ROLE, F_REASON, F_ACK, F_CLEANUP,
     F_EXIT, F_RATIO,
     F_TEST, F_TEST_ANY, F_TL, F_ML, F_MS, F_KB, F_REAPED, F_REMAINING, F_PENDING, F_ACTIVE,
-    F_SRC, F_BIN, F_OUT, F_IN, F_DIAG, F_CSRC, F_CIN, F_KEY, F_TOTAL, F_LINE
+    F_SRC, F_BIN, F_OUT, F_IN, F_DIAG, F_CSRC, F_CIN, F_KEY, F_TEAM, F_ANYPATH, F_TOTAL, F_LINE
 } field;
 
 static const struct {
@@ -43,6 +43,7 @@ static const struct {
     [IPC_RELEASE] = {"RELEASE", ON(CHECKER_TO_GUI) | ON(GUI_TO_RUNNER), {F_ID}},
     [IPC_EVAL] = {"EVAL", ON(CHECKER_TO_GUI), {F_ID, F_KEY, F_TOTAL}},
     [IPC_TEST_DONE] = {"TEST", ON(CHECKER_TO_GUI), {F_ID, F_TEST, F_VERDICT, F_LINE, F_OUT}},
+    [IPC_SUBMIT] = {"SUBMIT", ON(GUI_TO_CONTEST), {F_TEAM, F_KEY, F_LANG, F_ANYPATH}},
 };
 
 static const char *const LANGS[] = {"c", "cpp", "python", 0};
@@ -193,7 +194,20 @@ static ipc_err read_field(field f, text t, ipc_channel ch, ipc_msg *m) {
     }
     case F_SRC: case F_BIN: case F_OUT: case F_IN: case F_DIAG: case F_CSRC: case F_CIN:
         return read_path(f, t, m);
-    case F_KEY:
+    case F_ANYPATH: {
+        if (t.n == 0 || t.n >= IPC_MAX_FRAME) return IPC_ERR_PATH;
+        for (i = 0; i < (int)t.n; i++) {
+            if (t.s[i] == '.' && t.s[i + 1] == '.' &&
+                (i == 0 || t.s[i - 1] == '/') &&
+                (i + 2 == (int)t.n || t.s[i + 2] == '/'))
+                return IPC_ERR_PATH;
+        }
+        memcpy(m->path, t.s, t.n);
+        m->path[t.n] = '\0';
+        return IPC_OK;
+    }
+    case F_KEY: case F_TEAM: {
+        char *dst = (f == F_TEAM) ? m->team : m->key;
         if (t.n == 0 || t.n > IPC_KEY_LEN || t.s[0] == '.') return IPC_ERR_VALUE;
         for (i = 0; i < (int)t.n; i++) {
             char c = t.s[i];
@@ -201,9 +215,10 @@ static ipc_err read_field(field f, text t, ipc_channel ch, ipc_msg *m) {
                   c == '.' || c == '_' || c == '-'))
                 return IPC_ERR_VALUE;
         }
-        memcpy(m->key, t.s, t.n);
-        m->key[t.n] = '\0';
+        memcpy(dst, t.s, t.n);
+        dst[t.n] = '\0';
         return IPC_OK;
+    }
     default:
         if (!read_u32(t, &v)) return IPC_ERR_VALUE;
         if ((f == F_TEST || f == F_TL || f == F_ML) && v == 0) return IPC_ERR_VALUE;
@@ -276,9 +291,10 @@ static size_t write_field(field f, const ipc_msg *m, char *buf, size_t n, size_t
         snprintf(num, sizeof num, "%lu/%lu", (unsigned long)m->passed, (unsigned long)m->total);
         s = num;
         break;
-    case F_SRC: case F_BIN: case F_OUT: case F_IN: case F_DIAG: case F_CSRC: s = m->path; break;
+    case F_SRC: case F_BIN: case F_OUT: case F_IN: case F_DIAG: case F_CSRC: case F_ANYPATH: s = m->path; break;
     case F_CIN: s = m->path2; break;
     case F_KEY: s = m->key; break;
+    case F_TEAM: s = m->team; break;
     default:
         snprintf(num, sizeof num, "%lu",
                  (unsigned long)*(const uint32_t *)((const char *)m + number_offset(f)));

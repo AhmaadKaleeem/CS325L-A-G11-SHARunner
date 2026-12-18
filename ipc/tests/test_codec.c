@@ -45,6 +45,7 @@ static const struct { ipc_channel ch; const char *line; } valid[] = {
     {IPC_CHECKER_TO_GUI, "QUEUE_STATUS|0|1"},
     {IPC_CHECKER_TO_GUI, "RELEASE|" A},
     {IPC_GUI_TO_RUNNER, "RELEASE|" A},
+    {IPC_GUI_TO_CONTEST, "SUBMIT|alice|sum-01|cpp|/tmp/sol.cpp"},
 };
 
 static const struct { ipc_channel ch; const char *line; ipc_err err; } invalid[] = {
@@ -81,6 +82,8 @@ static const struct { ipc_channel ch; const char *line; ipc_err err; } invalid[]
     {IPC_CHECKER_TO_CONTEST, "VERDICT|" A "|AC|1", IPC_ERR_VALUE},
     {IPC_CHECKER_TO_CONTEST, "VERDICT|" A "|OK|1/1", IPC_ERR_VALUE},
     {IPC_GUI_TO_CHECKER, "SERVICE_DOWN|" B "|gui|exit", IPC_ERR_VALUE},
+    {IPC_GUI_TO_CONTEST, "SUBMIT|alice|sum-01|cpp|/tmp/../sol.cpp", IPC_ERR_PATH},
+    {IPC_GUI_TO_CONTEST, "SUBMIT||sum-01|cpp|/tmp/sol.cpp", IPC_ERR_VALUE},
 };
 
 int main(void) {

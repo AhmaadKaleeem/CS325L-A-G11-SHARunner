@@ -36,7 +36,7 @@ typedef enum {
     IPC_READY, IPC_STOPPED, IPC_SERVICE_DOWN, IPC_START, IPC_CANCEL,
     IPC_CUSTOM, IPC_CANCEL_ACK, IPC_CLEANUP, IPC_CUSTOM_RESULT,
     IPC_CUSTOM_CE, IPC_QUEUE_STATUS, IPC_RELEASE, IPC_EVAL, IPC_TEST_DONE,
-    IPC_CUSTOM_COMPILED,
+    IPC_CUSTOM_COMPILED, IPC_SUBMIT,
     IPC_OP_COUNT
 } ipc_op;
 
@@ -72,6 +72,7 @@ typedef struct {
     uint32_t test, tl_ms, ml_kb, ms, kb, passed, total;
     uint32_t reaped, remaining, pending, active;
     char key[IPC_KEY_LEN + 1]; /* "-" if unknown */
+    char team[IPC_KEY_LEN + 1]; /* SUBMIT team */
     uint32_t line;             /* first differing line of a WA, else 0 */
     char path[IPC_MAX_FRAME];  /* src, bin, out, in or diagnostics; "-" if none */
     char path2[IPC_MAX_FRAME]; /* CUSTOM input */
