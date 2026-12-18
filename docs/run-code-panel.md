@@ -1,6 +1,6 @@
 # Run Code panel design (M7)
 
-**Status:** Proposal. Sherbaz (Qt shell) and Haris (Checker) must agree before code starts. Ahmad owns the panel. Three reviewers wrote this: a visual director, a Qt engineer and a UX reviewer.
+**Status:** Built. Sherbaz (Qt shell) and Haris (Checker) agreed on the open protocol items. Ahmad owns the panel. Three reviewers wrote this: a visual director, a Qt engineer and a UX reviewer.
 
 The panel runs one custom program and shows the result. It uses the Runner pipe frames `CUSTOM`, `CANCEL`, `CUSTOM_RESULT`, `CUSTOM_CE` and `CLEANUP`. See the [IPC protocol](ipc-protocol.md). It never sees the judged-path frames `SUB`, `RUN`, `COMPILED` or `RES`.
 
@@ -166,16 +166,24 @@ One `.hpp` and one `.cpp` per class, in `src/gui/runcode/`. Use `std::` in heade
 - **Integration, real `sharunner-runner`:** echo round trip, compile error, TLE then cleanup, cancel of a fork tree with the reaped count, and Runner kill.
 - **No-block test:** run an endless loop. A 10 ms timer must never be late by 100 ms or more.
 
+## Agreed with the owners
+
+Ahmad reports that Sherbaz and Haris agreed on 18 December 2026 to these items. Record the written confirmation in the decision register.
+
+1. A `CUSTOM_COMPILED` event from the Runner, so the panel can show Compiling and Running as separate states.
+2. The output cap of 256 KiB and the input cap of 1 MiB.
+
+The Runner and the panel do not send or use `CUSTOM_COMPILED` yet. Add it to `docs/ipc-protocol.md`, the Runner, the controller and the tests together.
+
 ## Open items for the owners
 
-1. Output cap of 256 KiB and an input size cap. The protocol defines neither. Ahmad proposes both.
-2. The panel treats "Finished" as the custom-run success. No Accepted verdict exists for custom runs.
-3. Window close during a run asks "Stop the run and close?". Sherbaz owns coordinated shutdown. See DEC-14.
-4. Run enables only after the Runner reports READY after a restart.
+1. The panel treats "Finished" as the custom-run success. No Accepted verdict exists for custom runs.
+2. Window close during a run asks "Stop the run and close?". Sherbaz owns coordinated shutdown. See DEC-14.
+3. Run enables only after the Runner reports READY after a restart.
 
 ## Built state
 
 - Code: `src/gui/runcode/`. Targets: `runcode` (library), `sharunner-runcode` (stand-alone window), `runcode_test` and `runcode_integration_test`. CMake builds them only when Qt 6 Widgets is found.
-- **One Running state.** The protocol has no event between compile and run for a custom job. The panel shows one "Running…" state, not separate Compiling and Running states. A `CUSTOM_COMPILED` event from the Runner would allow both. This is an open item for the owners.
+- **One Running state.** The protocol has no event between compile and run for a custom job. The panel shows one "Running…" state, not separate Compiling and Running states. A `CUSTOM_COMPILED` event from the Runner would allow both. The owners agreed to add it. See "Agreed with the owners".
 - The Runner now implements `CUSTOM`. It does not remove `<root>/run/<id>/` after a custom run. The panel removes only its own `stage/<id>/` directory.
 - Reduced motion: set `SHARUNNER_REDUCED_MOTION=1` to stop the running-dot pulse.
