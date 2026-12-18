@@ -27,8 +27,10 @@ QLabel#notice { color: {{text_muted}}; }
 QPlainTextEdit { background: {{editor_bg}}; color: {{text}}; border: 1px solid {{border}}; border-radius: 4px;
                  selection-background-color: {{selection}}; selection-color: {{selection_text}};
                  font-family: monospace; padding: 4px; }
-QPlainTextEdit:focus, QComboBox:focus, QPushButton:focus { border: 2px solid {{focus_ring}}; }
+QPlainTextEdit:focus, QComboBox:focus, QPushButton:focus, QLineEdit:focus { border: 2px solid {{focus_ring}}; }
 QPlainTextEdit[readOnly="true"] { background: {{editor_bg}}; }
+QLineEdit { background: {{editor_bg}}; color: {{text}}; border: 1px solid {{border}}; border-radius: 4px;
+            padding: 2px 8px; min-height: 22px; selection-background-color: {{selection}}; selection-color: {{selection_text}}; }
 QComboBox { background: {{editor_bg}}; border: 1px solid {{border}}; border-radius: 4px; padding: 2px 8px; min-height: 22px; }
 QComboBox QAbstractItemView { background: {{editor_bg}}; selection-background-color: {{selection}}; selection-color: {{selection_text}}; }
 QPushButton { background: {{surface}}; border: 1px solid {{border}}; border-radius: 4px; padding: 2px 14px; min-height: 22px; }
@@ -37,6 +39,15 @@ QPushButton#run { background: {{primary}}; color: {{primary_text}}; border: 1px 
 QPushButton#run:disabled { background: {{surface}}; color: {{text_muted}}; border-color: {{divider}}; }
 QPushButton#cancel { background: {{danger}}; color: {{danger_text}}; border: 1px solid {{danger}}; font-weight: 600; }
 QPushButton#cancel:disabled { background: {{bg}}; color: {{text_muted}}; border-color: {{divider}}; }
+QTableWidget { background: {{editor_bg}}; alternate-background-color: {{bg}}; color: {{text}};
+               gridline-color: {{divider}}; border: 1px solid {{border}}; border-radius: 4px;
+               selection-background-color: {{selection}}; selection-color: {{selection_text}}; }
+QHeaderView::section { background: {{surface}}; color: {{text}}; border: 0; border-bottom: 1px solid {{divider}};
+                       border-right: 1px solid {{divider}}; padding: 4px 8px; font-size: 12px; font-weight: 600; }
+QTabWidget::pane { border-top: 1px solid {{divider}}; background: {{bg}}; }
+QTabBar::tab { background: {{surface}}; color: {{text_muted}}; padding: 6px 14px; border: 0;
+               border-right: 1px solid {{divider}}; font-weight: 600; }
+QTabBar::tab:selected { background: {{bg}}; color: {{text}}; border-bottom: 2px solid {{primary_border}}; }
 QSplitter::handle { background: {{divider}}; }
 QLabel#statusPill { border-radius: 10px; padding: 1px 10px; min-height: 18px; font-weight: 600; }
 QLabel#lineNumbers { background: {{editor_bg}}; color: {{text_muted}}; font-family: monospace; font-size: 12px; }
