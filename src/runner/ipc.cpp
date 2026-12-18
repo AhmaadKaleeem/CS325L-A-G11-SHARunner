@@ -246,7 +246,53 @@ public:
         });
     }
 
+    // GUI custom run: compile and run one program in one job. Frames go to stdout, not to the Checker.
+    bool custom(const vector<string>& message) {
+        const string& id = message[1];
+        const string& language = message[2];
+        const string stage = root_ + "/stage/" + id + "/";
+        int tl_ms, ml_kb;
+        if (!valid_id(id) || (language != "c" && language != "cpp" && language != "python") ||
+            !under(message[3], stage) || !under(message[4], stage) ||
+            !positive(message[5], tl_ms) || !positive(message[6], ml_kb)) return true;
+        if (submissions_.count(id)) return true;
+
+        auto source = make_shared<Fd>(open_beneath(directory_, relative(message[3]), O_RDONLY));
+        if (source->get() < 0 && (errno == ELOOP || errno == EXDEV)) return true;
+        submissions_.emplace(id, Submission{message, {}, tl_ms, ml_kb, {}});
+        if (source->get() < 0 || !regular(source->get())) {
+            emit_event("CUSTOM_RESULT|" + id + "|IE|0|0|-\n");
+            return true;
+        }
+        return jobs_.enqueue(id, [this, message, id, language, source, tl_ms, ml_kb](JobPool::Lane& lane) {
+            bool cleanup_failed = false;
+            Prepared program = prepare(id, language, source->get(), root_, nullptr, nullptr,
+                [&](const RunSpec& spec) {
+                    const auto result = execute_isolated(spec, monitor_, lane);
+                    cleanup_failed = !result.group_clean;
+                    if (cleanup_failed) jobs_.fail();
+                    return result;
+                });
+            if (program.ok && !cleanup_failed && !lane.cancelled()) {
+                run_job({"RUN", id, "0", message[4]}, 0, program, tl_ms, ml_kb, lane, true);
+                return;
+            }
+            lane.publish([this, id, program = move(program), cleanup_failed] {
+                if (cleanup_failed) return false;
+                if (cancelled_.count(id)) {
+                    if (cleanup_reported_.insert(id).second) emit_event("CLEANUP|" + id + "|0|CLEANED|0|0\n");
+                } else if (program.internal_error || program.diag_path.empty()) {
+                    emit_event("CUSTOM_RESULT|" + id + "|IE|0|0|-\n");
+                } else {
+                    emit_event("CUSTOM_CE|" + id + "|" + program.diag_path + "\n");
+                }
+                return true;
+            });
+        });
+    }
+
     bool control(const vector<string>& message) {
+        if (message.size() == 7 && message[0] == "CUSTOM") return custom(message);
         if (message.size() != 3 || message[0] != "CANCEL" || !valid_id(message[1]) || !valid_id(message[2]))
             return true;
         const string& id = message[1];
@@ -264,7 +310,13 @@ public:
 
 private:
     void run_job(const vector<string>& message, int ordinal, const Prepared& program,
-                 int tl_ms, int ml_kb, JobPool::Lane& lane) {
+                 int tl_ms, int ml_kb, JobPool::Lane& lane, bool custom = false) {
+        // A custom run answers on stdout. A judged run answers the Checker.
+        const auto deliver = [this, custom](const string& frame) {
+            if (!custom) return replies_.push(frame);
+            emit_event(frame);
+            return true;
+        };
         const string key = message[1] + "|" + message[2];
         const string name = "output-" + to_string(ordinal);
         string path = program.dir + "/" + name;
@@ -280,8 +332,8 @@ private:
                 spec.output_fd = output.get();
                 spec.enforce_wall_limit = true;
                 spec.on_limit = [&](const char* verdict) {
-                    lane.publish([this, id = message[1], frame = "LIMIT|" + key + "|" + verdict + "\n"] {
-                        return cancelled_.count(id) || replies_.push(frame);
+                    lane.publish([this, deliver, id = message[1], frame = "LIMIT|" + key + "|" + verdict + "\n"] {
+                        return cancelled_.count(id) || deliver(frame);
                     });
                 };
                 spec.on_cleanup = [&](const char* phase, int reaped, int remaining) {
@@ -303,7 +355,7 @@ private:
             }
         }
         if (result.exit == "IE") path = "-";
-        lane.publish([this, id = message[1], key, path, result, dir = program.dir, name,
+        lane.publish([this, deliver, custom, id = message[1], key, path, result, dir = program.dir, name,
                       terminal_cleanup = move(terminal_cleanup)] {
             if (!result.group_clean) return false;
             if (result.cancelled) {
@@ -317,8 +369,9 @@ private:
                     emit_event("CLEANUP|" + key + "|CLEANED|" + to_string(result.reaped) + "|0\n");
                 return true;
             }
-            return replies_.push("RES|" + key + "|" + result.exit + "|" + to_string(result.cpu_ms) + "|" +
-                                 to_string(result.peak_kb) + "|" + path + "\n");
+            const string tail = "|" + result.exit + "|" + to_string(result.cpu_ms) + "|" +
+                                to_string(result.peak_kb) + "|" + path + "\n";
+            return deliver(custom ? "CUSTOM_RESULT|" + id + tail : "RES|" + key + tail);
         });
     }
 

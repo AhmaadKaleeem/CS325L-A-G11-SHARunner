@@ -45,3 +45,7 @@ This proposed interface uses LF-delimited frames on QProcess stdin (commands) an
 | GUI → Runner | `RELEASE\|id` | Relay after Checker RELEASE or STOPPED and GUI consumption, or after trusted Checker exit and GUI consumption |
 
 On accepted judged cancellation GUI immediately relays to both Checker and Runner and tracks their independent acknowledgments and cleanup. The route never waits for a detached comparator before requesting OS termination. The terminal race rule lives in [state machines](state-machines.md). Remaining panel display payloads and scorer report encoding are open under DEC-15. No new FIFO is proposed.
+
+## Custom run status
+
+The Runner implements `CUSTOM` (Ahmad, M7). It checks that source and input paths are under `<root>/stage/<id>/`. It drops a repeated id. It sends `CUSTOM_RESULT|id|IE|0|0|-` for an unusable source. The output file is `<root>/run/<id>/output-0`. The Runner does not remove that directory after the run. The GUI uses one Running state, because no event separates compile from run.
