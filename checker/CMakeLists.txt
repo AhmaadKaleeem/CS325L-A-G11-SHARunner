@@ -24,6 +24,12 @@ find_package(Threads REQUIRED)
 add_executable(sharunner-checker src/service.c src/inventory.c)
 target_link_libraries(sharunner-checker PRIVATE checker_engine Threads::Threads)
 
+# EXP-02: FIFO vs LRU test-data cache.
+add_library(checker_cache STATIC experiment/cache.c)
+target_include_directories(checker_cache PUBLIC experiment)
+add_executable(exp02 experiment/exp02.c)
+target_link_libraries(exp02 PRIVATE checker_cache)
+
 # Process-tree program for the Cancel and Clean Kill checks.
 add_executable(proctree fixtures/proctree.c)
 
@@ -36,6 +42,13 @@ if(BUILD_TESTING)
   add_executable(test_engine tests/test_engine.c)
   target_link_libraries(test_engine PRIVATE checker_engine)
   add_test(NAME engine COMMAND test_engine)
+
+  add_executable(test_cache experiment/test_cache.c)
+  target_link_libraries(test_cache PRIVATE checker_cache)
+  add_test(NAME cache COMMAND test_cache)
+  add_test(NAME exp02
+    COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/experiment/test_exp02.py $<TARGET_FILE:exp02>)
+  set_tests_properties(exp02 PROPERTIES TIMEOUT 600)
 
   add_test(NAME proctree
     COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_proctree.py $<TARGET_FILE:proctree>)
