@@ -220,6 +220,13 @@ time_t time(time_t *out){ struct timespec ts; clock_gettime(CLOCK_REALTIME, &ts)
 '''
 
 
+def _sanitized_runner():
+    """A sanitizer runtime must load first, so an LD_PRELOAD shim kills the Runner."""
+    out = subprocess.run(['ldd', BIN], capture_output=True, text=True).stdout
+    return 'libasan' in out or 'libtsan' in out
+
+
+@unittest.skipIf(_sanitized_runner(), "an LD_PRELOAD shim cannot load before the sanitizer runtime")
 class ClockJump(FaultCase):
     SHIFT = '(time_t)315360000'      # ten years forward
     shim_dir = None
