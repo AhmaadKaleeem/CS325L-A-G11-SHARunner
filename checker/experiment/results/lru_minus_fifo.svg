@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="826" height="592" viewBox="0 0 826 592" font-family="system-ui, Segoe UI, sans-serif">
+<rect width="826" height="592" fill="#ffffff"/>
+<text x="56.0" y="28.0" font-size="16" fill="#191919" text-anchor="start" >How much LRU gains over FIFO on the same trace</text>
+<text x="56.0" y="46.0" font-size="12" fill="#666666" text-anchor="start" >hit ratio difference in percentage points: mean, with min to max of 10 traces</text>
+<text x="56.0" y="84.0" font-size="13" fill="#191919" text-anchor="start" >Every test run</text>
+<polyline points="56.0,282.0 386.0,282.0" fill="none" stroke="#e7e7e7" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="48.0" y="286.0" font-size="12" fill="#666666" text-anchor="end" >-2</text>
+<polyline points="56.0,234.5 386.0,234.5" fill="none" stroke="#c2c2c2" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="48.0" y="238.5" font-size="12" fill="#666666" text-anchor="end" >0</text>
+<polyline points="56.0,187.0 386.0,187.0" fill="none" stroke="#e7e7e7" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="48.0" y="191.0" font-size="12" fill="#666666" text-anchor="end" >2</text>
+<polyline points="56.0,139.5 386.0,139.5" fill="none" stroke="#e7e7e7" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="48.0" y="143.5" font-size="12" fill="#666666" text-anchor="end" >4</text>
+<polyline points="56.0,92.0 386.0,92.0" fill="none" stroke="#e7e7e7" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="48.0" y="96.0" font-size="12" fill="#666666" text-anchor="end" >6</text>
+<text x="56.0" y="298.0" font-size="12" fill="#666666" text-anchor="middle" >2</text>
+<text x="122.0" y="298.0" font-size="12" fill="#666666" text-anchor="middle" >8</text>
+<text x="210.0" y="298.0" font-size="12" fill="#666666" text-anchor="middle" >16</text>
+<text x="298.0" y="298.0" font-size="12" fill="#666666" text-anchor="middle" >24</text>
+<text x="386.0" y="298.0" font-size="12" fill="#666666" text-anchor="middle" >32</text>
+<text x="221.0" y="316.0" font-size="12" fill="#666666" text-anchor="middle" >cache slots</text>
+<polygon points="56.0,234.5 67.0,234.5 78.0,234.5 89.0,234.5 100.0,234.5 111.0,234.5 122.0,234.5 133.0,234.5 144.0,234.5 155.0,234.5 166.0,216.7 177.0,216.7 188.0,216.7 199.0,216.7 210.0,216.7 221.0,216.7 232.0,219.1 243.0,219.1 254.0,219.1 265.0,219.1 276.0,219.1 287.0,219.1 298.0,213.1 309.0,213.1 320.0,213.1 331.0,213.1 342.0,213.1 353.0,213.1 364.0,210.8 375.0,210.8 386.0,210.8 386.0,242.8 375.0,242.8 364.0,242.8 353.0,253.5 342.0,253.5 331.0,253.5 320.0,253.5 309.0,253.5 298.0,253.5 287.0,251.1 276.0,251.1 265.0,251.1 254.0,251.1 243.0,251.1 232.0,251.1 221.0,253.5 210.0,253.5 199.0,253.5 188.0,253.5 177.0,253.5 166.0,253.5 155.0,234.5 144.0,234.5 133.0,234.5 122.0,234.5 111.0,234.5 100.0,234.5 89.0,234.5 78.0,234.5 67.0,234.5 56.0,234.5" fill="#257de0" opacity="0.15"/>
+<polyline points="56.0,234.5 67.0,234.5 78.0,234.5 89.0,234.5 100.0,234.5 111.0,234.5 122.0,234.5 133.0,234.5 144.0,234.5 155.0,234.5 166.0,234.5 177.0,234.5 188.0,234.5 199.0,234.5 210.0,234.5 221.0,234.5 232.0,235.0 243.0,235.0 254.0,235.0 265.0,235.0 276.0,235.0 287.0,235.0 298.0,231.2 309.0,231.2 320.0,231.2 331.0,231.2 342.0,231.2 353.0,231.2 364.0,225.2 375.0,225.2 386.0,225.2" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="466.0" y="84.0" font-size="13" fill="#191919" text-anchor="start" >Stop at first failure</text>
+<polyline points="466.0,282.0 796.0,282.0" fill="none" stroke="#e7e7e7" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="458.0" y="286.0" font-size="12" fill="#666666" text-anchor="end" >-2</text>
+<polyline points="466.0,234.5 796.0,234.5" fill="none" stroke="#c2c2c2" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="458.0" y="238.5" font-size="12" fill="#666666" text-anchor="end" >0</text>
+<polyline points="466.0,187.0 796.0,187.0" fill="none" stroke="#e7e7e7" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="458.0" y="191.0" font-size="12" fill="#666666" text-anchor="end" >2</text>
+<polyline points="466.0,139.5 796.0,139.5" fill="none" stroke="#e7e7e7" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="458.0" y="143.5" font-size="12" fill="#666666" text-anchor="end" >4</text>
+<polyline points="466.0,92.0 796.0,92.0" fill="none" stroke="#e7e7e7" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="458.0" y="96.0" font-size="12" fill="#666666" text-anchor="end" >6</text>
+<text x="466.0" y="298.0" font-size="12" fill="#666666" text-anchor="middle" >2</text>
+<text x="532.0" y="298.0" font-size="12" fill="#666666" text-anchor="middle" >8</text>
+<text x="620.0" y="298.0" font-size="12" fill="#666666" text-anchor="middle" >16</text>
+<text x="708.0" y="298.0" font-size="12" fill="#666666" text-anchor="middle" >24</text>
+<text x="796.0" y="298.0" font-size="12" fill="#666666" text-anchor="middle" >32</text>
+<text x="631.0" y="316.0" font-size="12" fill="#666666" text-anchor="middle" >cache slots</text>
+<polygon points="466.0,234.0 477.0,232.4 488.0,231.2 499.0,226.7 510.0,221.2 521.0,216.0 532.0,212.9 543.0,210.3 554.0,212.2 565.0,207.9 576.0,187.5 587.0,199.3 598.0,187.7 609.0,174.7 620.0,178.0 631.0,168.2 642.0,159.4 653.0,161.8 664.0,158.0 675.0,150.2 686.0,151.1 697.0,150.4 708.0,130.5 719.0,121.0 730.0,125.5 741.0,122.6 752.0,115.5 763.0,109.1 774.0,107.9 785.0,117.2 796.0,135.2 796.0,156.8 785.0,154.2 774.0,154.9 763.0,167.3 752.0,160.2 741.0,163.2 730.0,162.3 719.0,160.9 708.0,180.8 697.0,171.8 686.0,173.0 675.0,186.5 664.0,189.1 653.0,194.8 642.0,196.5 631.0,201.2 620.0,206.2 609.0,211.0 598.0,216.0 587.0,219.8 576.0,219.5 565.0,224.5 554.0,223.6 543.0,229.3 532.0,224.8 521.0,230.9 510.0,230.5 499.0,234.5 488.0,234.7 477.0,235.0 466.0,235.2" fill="#257de0" opacity="0.15"/>
+<polyline points="466.0,234.5 477.0,233.3 488.0,232.8 499.0,231.7 510.0,225.7 521.0,225.0 532.0,220.7 543.0,219.5 554.0,218.3 565.0,215.0 576.0,209.6 587.0,207.4 598.0,202.4 609.0,197.2 620.0,191.0 631.0,184.6 642.0,181.8 653.0,179.9 664.0,173.0 675.0,169.9 686.0,166.6 697.0,159.9 708.0,151.8 719.0,147.3 730.0,143.8 741.0,141.6 752.0,135.7 763.0,136.9 774.0,130.0 785.0,137.1 796.0,144.0" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="56.0" y="344.0" font-size="13" fill="#191919" text-anchor="start" >One problem popular</text>
+<polyline points="56.0,542.0 386.0,542.0" fill="none" stroke="#e7e7e7" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="48.0" y="546.0" font-size="12" fill="#666666" text-anchor="end" >-2</text>
+<polyline points="56.0,494.5 386.0,494.5" fill="none" stroke="#c2c2c2" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="48.0" y="498.5" font-size="12" fill="#666666" text-anchor="end" >0</text>
+<polyline points="56.0,447.0 386.0,447.0" fill="none" stroke="#e7e7e7" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="48.0" y="451.0" font-size="12" fill="#666666" text-anchor="end" >2</text>
+<polyline points="56.0,399.5 386.0,399.5" fill="none" stroke="#e7e7e7" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="48.0" y="403.5" font-size="12" fill="#666666" text-anchor="end" >4</text>
+<polyline points="56.0,352.0 386.0,352.0" fill="none" stroke="#e7e7e7" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="48.0" y="356.0" font-size="12" fill="#666666" text-anchor="end" >6</text>
+<text x="56.0" y="558.0" font-size="12" fill="#666666" text-anchor="middle" >2</text>
+<text x="122.0" y="558.0" font-size="12" fill="#666666" text-anchor="middle" >8</text>
+<text x="210.0" y="558.0" font-size="12" fill="#666666" text-anchor="middle" >16</text>
+<text x="298.0" y="558.0" font-size="12" fill="#666666" text-anchor="middle" >24</text>
+<text x="386.0" y="558.0" font-size="12" fill="#666666" text-anchor="middle" >32</text>
+<text x="221.0" y="576.0" font-size="12" fill="#666666" text-anchor="middle" >cache slots</text>
+<polygon points="56.0,492.8 67.0,489.0 78.0,482.6 89.0,478.6 100.0,458.9 111.0,452.0 122.0,444.4 133.0,434.9 144.0,419.0 155.0,404.7 166.0,387.6 177.0,389.5 188.0,385.2 199.0,378.6 210.0,382.2 221.0,377.9 232.0,373.6 243.0,368.4 254.0,370.5 265.0,371.2 276.0,360.1 287.0,353.9 298.0,361.0 309.0,354.9 320.0,353.7 331.0,358.2 342.0,362.0 353.0,357.2 364.0,369.1 375.0,372.9 386.0,359.8 386.0,401.6 375.0,405.4 364.0,401.9 353.0,396.4 342.0,400.0 331.0,398.8 320.0,390.0 309.0,394.0 298.0,393.6 287.0,399.5 276.0,402.1 265.0,392.1 254.0,397.6 243.0,406.4 232.0,401.2 221.0,401.9 210.0,403.1 199.0,417.8 188.0,419.7 177.0,421.1 166.0,429.7 155.0,441.5 144.0,446.5 133.0,447.2 122.0,458.4 111.0,466.0 100.0,471.5 89.0,486.7 78.0,490.5 67.0,493.6 56.0,494.0" fill="#257de0" opacity="0.15"/>
+<polyline points="56.0,493.6 67.0,491.2 78.0,487.6 89.0,482.9 100.0,465.1 111.0,457.7 122.0,450.3 133.0,442.5 144.0,432.0 155.0,424.9 166.0,416.4 177.0,409.5 188.0,403.5 199.0,394.8 210.0,393.6 221.0,391.4 232.0,386.0 243.0,389.5 254.0,384.8 265.0,381.5 276.0,381.9 287.0,379.6 298.0,375.0 309.0,375.3 320.0,373.4 331.0,374.6 342.0,375.3 353.0,378.8 364.0,386.0 375.0,387.1 386.0,382.4" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="466.0" y="344.0" font-size="13" fill="#191919" text-anchor="start" >Random files (control)</text>
+<polyline points="466.0,542.0 796.0,542.0" fill="none" stroke="#e7e7e7" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="458.0" y="546.0" font-size="12" fill="#666666" text-anchor="end" >-2</text>
+<polyline points="466.0,494.5 796.0,494.5" fill="none" stroke="#c2c2c2" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="458.0" y="498.5" font-size="12" fill="#666666" text-anchor="end" >0</text>
+<polyline points="466.0,447.0 796.0,447.0" fill="none" stroke="#e7e7e7" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="458.0" y="451.0" font-size="12" fill="#666666" text-anchor="end" >2</text>
+<polyline points="466.0,399.5 796.0,399.5" fill="none" stroke="#e7e7e7" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="458.0" y="403.5" font-size="12" fill="#666666" text-anchor="end" >4</text>
+<polyline points="466.0,352.0 796.0,352.0" fill="none" stroke="#e7e7e7" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="458.0" y="356.0" font-size="12" fill="#666666" text-anchor="end" >6</text>
+<text x="466.0" y="558.0" font-size="12" fill="#666666" text-anchor="middle" >2</text>
+<text x="532.0" y="558.0" font-size="12" fill="#666666" text-anchor="middle" >8</text>
+<text x="620.0" y="558.0" font-size="12" fill="#666666" text-anchor="middle" >16</text>
+<text x="708.0" y="558.0" font-size="12" fill="#666666" text-anchor="middle" >24</text>
+<text x="796.0" y="558.0" font-size="12" fill="#666666" text-anchor="middle" >32</text>
+<text x="631.0" y="576.0" font-size="12" fill="#666666" text-anchor="middle" >cache slots</text>
+<polygon points="466.0,493.1 477.0,491.6 488.0,492.4 499.0,492.6 510.0,490.9 521.0,488.3 532.0,492.6 543.0,492.4 554.0,490.0 565.0,488.8 576.0,485.5 587.0,480.5 598.0,487.1 609.0,487.6 620.0,490.0 631.0,487.9 642.0,490.5 653.0,488.3 664.0,485.7 675.0,483.1 686.0,481.4 697.0,485.0 708.0,483.1 719.0,474.1 730.0,471.9 741.0,479.5 752.0,476.7 763.0,477.4 774.0,477.6 785.0,484.1 796.0,478.8 796.0,511.6 785.0,519.2 774.0,509.9 763.0,506.1 752.0,502.3 741.0,508.0 730.0,510.6 719.0,513.7 708.0,509.7 697.0,504.0 686.0,501.1 675.0,502.3 664.0,500.0 653.0,504.2 642.0,504.5 631.0,503.1 620.0,506.9 609.0,504.5 598.0,501.1 587.0,500.0 576.0,498.1 565.0,501.1 554.0,503.3 543.0,500.4 532.0,500.7 521.0,498.1 510.0,497.1 499.0,498.5 488.0,497.6 477.0,496.2 466.0,495.4" fill="#257de0" opacity="0.15"/>
+<polyline points="466.0,494.3 477.0,494.3 488.0,494.7 499.0,494.7 510.0,494.0 521.0,493.8 532.0,496.4 543.0,496.2 554.0,495.9 565.0,494.5 576.0,491.6 587.0,492.1 598.0,495.9 609.0,494.7 620.0,495.2 631.0,496.2 642.0,495.2 653.0,494.7 664.0,490.7 675.0,491.9 686.0,492.6 697.0,494.3 708.0,491.4 719.0,489.0 730.0,487.4 741.0,490.0 752.0,490.7 763.0,489.3 774.0,494.3 785.0,499.2 796.0,496.4" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

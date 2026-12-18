@@ -56,4 +56,4 @@ checks; without arguments it reads the same words from stdin.
 
 ## Not built yet
 
-The FIFO/LRU cache experiment and the Qt panel.
+The Qt panel. The cache experiment is in [experiment/](experiment/README.md).
