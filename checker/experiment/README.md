@@ -47,7 +47,7 @@ Hit ratio in percent (FIFO / LRU):
 |---|---|---|---|---|
 | 4 | 0.0 / 0.0 | 7.5 / 7.5 | 12.1 / 12.4 | 8.3 / 8.3 |
 | 8 | 12.5 / 12.5 | 18.2 / 18.8 | 27.4 / 29.2 | 16.7 / 16.6 |
-| 16 | 25.2 / 25.2 | 37.5 / 39.3 | 49.6 / 53.8 | 33.4 / 33.4 |
+| 16 | 25.2 / 25.2 | 37.5 / 39.3 | 49.5 / 53.8 | 33.4 / 33.4 |
 | 24 | 50.0 / 50.1 | 55.1 / 58.6 | 66.4 / 71.4 | 49.9 / 50.0 |
 | 32 | 62.4 / 62.8 | 71.5 / 75.3 | 79.6 / 84.3 | 66.6 / 66.5 |
 
@@ -59,8 +59,8 @@ Hit ratio in percent (FIFO / LRU):
   patterns LRU's gain is positive for every seed once there are 6 or more slots.
 - **`full`: a tie.** A submission reads 6 files in a fixed order. Below 6 slots each file is evicted
   before it is wanted again, so nothing hits under either policy. Above that the cache holds whole
-  problems, which is why the curve rises in steps of 6 slots. The small differences change sign from
-  seed to seed.
+  problems, which is why the curve rises in steps of 6 slots. From 6 to 11 slots the two are
+  identical; from 12 slots up they differ slightly, and the sign changes from seed to seed.
 - **`random`: a tie**, near `k / 48` for both, as expected when the past says nothing about the next
   access.
 - With 32 slots for 48 files, neither policy can reach 100%.
