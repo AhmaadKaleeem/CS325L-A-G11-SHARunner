@@ -39,6 +39,7 @@ This proposed interface uses LF-delimited frames on QProcess stdin (commands) an
 | Service → GUI | `CANCEL_ACK\|id\|request\|ACCEPTED/TOO_LATE/UNKNOWN/STOPPED` | Contest or custom Runner makes the user-facing decision; STOPPED is Checker's completion of suppression and releases its artifact leases |
 | Runner → GUI | `CLEANUP\|id\|test\|TERMINATING/CLEANED/FAILED\|reaped\|remaining` | Per-execution cleanup progress; counts direct or adopted children actually reaped and observed live group members. Queued cancellation uses test 0 with zero counts |
 | Runner → GUI | `LIMIT\|id\|0\|TLE/MLE` | Early custom-run limit outcome; final metrics arrive separately |
+| Runner → GUI | `CUSTOM_COMPILED\|id` | The compile worked. The program starts next |
 | Runner → GUI | `CUSTOM_RESULT\|id\|exit\|ms\|kb\|out_path`, `CUSTOM_CE\|id\|diagnostics_path` | Custom completion or preparation diagnostics |
 | Checker → GUI | `QUEUE_STATUS\|pending\|active` | Queue counts reported by dispatcher after SIGUSR1 |
 | Checker → GUI | `RELEASE\|id` | Comparisons ended and Checker has closed Runner artifacts |
@@ -48,4 +49,10 @@ On accepted judged cancellation GUI immediately relays to both Checker and Runne
 
 ## Custom run status
 
-The Runner implements `CUSTOM` (Ahmad, M7). It checks that source and input paths are under `<root>/stage/<id>/`. It drops a repeated id. It sends `CUSTOM_RESULT|id|IE|0|0|-` for an unusable source. The output file is `<root>/run/<id>/output-0`. The Runner does not remove that directory. The GUI removes it after it reads the result. The GUI uses one Running state, because no event separates compile from run.
+The Runner implements `CUSTOM` (Ahmad, M7). It checks that source and input paths are under `<root>/stage/<id>/`. It drops a repeated id. It sends `CUSTOM_RESULT|id|IE|0|0|-` for an unusable source. The output file is `<root>/run/<id>/output-0`. The Runner does not remove that directory. The GUI removes it after it reads the result. 
+
+The Runner sends `CUSTOM_COMPILED|id` after a compile succeeds and before the program starts. The GUI shows Compiling until this frame arrives and Running after it. The frame comes once for each run. The Runner sends it after a successful compile only. It does not send it after `CUSTOM_CE` or `CUSTOM_RESULT|id|IE`. It does not send it when a cancel arrives during the compile. A late frame after a cancel is ignored by the GUI. Order: `CUSTOM_COMPILED`, then any `LIMIT`, then `CUSTOM_RESULT`.
+
+### Output limit
+
+A custom program can write 8 MiB (8,388,608 bytes) at most. When it writes more, the Runner stops it and keeps the first 8 MiB in the output file. The Runner then sends `CUSTOM_RESULT|id|OLE|ms|kb|out_path`. The result code `OLE` means output limit exceeded. A judged run (`RUN`, `RES`) does not change. A judged program that writes more than 8 MiB still gets `IE` and no output file.

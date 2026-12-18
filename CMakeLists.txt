@@ -62,7 +62,7 @@ add_test(NAME runner_custom COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/tests/ru
 set_tests_properties(runner_custom PROPERTIES TIMEOUT 120
     ENVIRONMENT "RUNNER=$<TARGET_FILE:sharunner-runner>")
 # Audit suites for M1 to M5 and the custom run path. Each file is one unittest module.
-foreach(suite m1m2_limits m1m2_pipes m1m2_frames m3m4_signals m3m4_threads m3m4_deadline m5_slots m5_cancel custom_extra)
+foreach(suite m1m2_limits m1m2_pipes m1m2_frames m3m4_signals m3m4_threads m3m4_deadline m5_slots m5_cancel custom_extra custom_events)
     add_test(NAME runner_${suite} COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/tests/runner/adversarial/${suite}_test.py)
     set_tests_properties(runner_${suite} PROPERTIES TIMEOUT 300
         ENVIRONMENT "RUNNER=$<TARGET_FILE:sharunner-runner>")

@@ -276,6 +276,11 @@ public:
                     return result;
                 });
             if (program.ok && !cleanup_failed && !lane.cancelled()) {
+                // The compile worked. The GUI shows Running from here. A cancel drops the frame.
+                lane.publish([this, id] {
+                    if (!cancelled_.count(id)) emit_event("CUSTOM_COMPILED|" + id + "\n");
+                    return true;
+                });
                 run_job({"RUN", id, "0", message[4]}, 0, program, tl_ms, ml_kb, lane, true);
                 return;
             }
@@ -333,6 +338,7 @@ private:
                 spec.input_fd = input.get();
                 spec.output_fd = output.get();
                 spec.enforce_wall_limit = true;
+                spec.report_output_limit = custom;
                 spec.on_limit = [&](const char* verdict) {
                     lane.publish([this, deliver, id = message[1], frame = "LIMIT|" + key + "|" + verdict + "\n"] {
                         return cancelled_.count(id) || deliver(frame);

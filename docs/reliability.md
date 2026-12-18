@@ -16,6 +16,7 @@ The Runner runs code that students wrote. Treat that code as hostile. Treat the 
 | Judged program | Sleep or block to hold a slot | Elapsed-time limit `2 × limit + 1 s` | `runner_limits` |
 | Judged program | Ignore TERM | KILL after 500 ms | `execute`, `runner_slots` |
 | Judged program | Write without limit | 8 MiB output cap, then IE | `execute`, `runner_ipc` |
+| Custom program | Write without limit | 8 MiB output cap. The Runner stops it and answers OLE with the first 8 MiB kept | `runner_custom_events`, `runner_custom_extra` |
 | Faulty peer | Send bad, huge or repeated frames | Reject, drop or reply IE. The service stays up | `runner_adversarial` |
 | Faulty peer | Send a missing, looping or non-regular source | IE reply, or silent drop for a symlink | `runner_adversarial` |
 | Faulty peer | Send more than 256 queued jobs | Stop reading the FIFO until the queue drains | `runner_adversarial_slow` |

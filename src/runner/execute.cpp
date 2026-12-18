@@ -210,6 +210,7 @@ struct Child {
     int extra_reaped = 0;
     int jail_members = 0;  // descendants that the kernel removed with the jail
     bool cancel_seen = false;
+    bool output_limit_hit = false;  // the program wrote more than kMaxOutputBytes
     bool memory_hit = false;
     const bool* cancel = nullptr;
     int control_fd = -1;
@@ -335,12 +336,21 @@ bool transfer(Child& child, int input, int output, Fd& to_child, Fd& from_child)
             else if (count < 0) {
                 if (errno != EAGAIN) return false;
             } else {
+                // Keep the bytes up to the limit. The caller kills the group when transfer returns false.
+                const size_t room = kMaxOutputBytes - total_output;
+                const bool over_limit = static_cast<size_t>(count) > room;
+                const ssize_t keep = over_limit && child.spec->report_output_limit ? static_cast<ssize_t>(room)
+                                     : count;
                 total_output += count;
-                if (total_output > kMaxOutputBytes) return false;
-                for (ssize_t offset = 0; offset < count;) {
-                    const ssize_t written = write_bytes(output, out_buffer + offset, count - offset);
+                if (over_limit && !child.spec->report_output_limit) return false;
+                for (ssize_t offset = 0; offset < keep;) {
+                    const ssize_t written = write_bytes(output, out_buffer + offset, keep - offset);
                     if (written <= 0) return false;
                     offset += written;
+                }
+                if (over_limit) {
+                    child.output_limit_hit = true;
+                    return false;
                 }
             }
         }
@@ -515,7 +525,8 @@ RunResult execute(const RunSpec& spec, RunnerSignals* signals, ResourceMonitor* 
         if (!child.reaped && (killpg(pid, SIGKILL) == 0 || errno == ESRCH)) child.collect(0);
         const Cleanup cleanup = child.group_done ? child.cleanup : child.reaped ? cleanup_group(pid)
                                                                                  : Cleanup{false, 0, 1};
-        return {"IE", 0, 0, cleanup.clean, child.cancel_seen, cleanup.reaped, cleanup.remaining};
+        return {child.output_limit_hit ? "OLE" : "IE", 0, 0, cleanup.clean, child.cancel_seen, cleanup.reaped,
+                cleanup.remaining};
     }
     int child_errno = 0;
     if (read_bytes(error_read.get(), &child_errno, sizeof child_errno) != 0 || out_file.reset() != 0)

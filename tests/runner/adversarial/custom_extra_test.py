@@ -19,6 +19,7 @@ OUTPUT_CAP_BYTES = 256 * 1024
 FRAME_LIMIT_BYTES = 4096
 BIG_INPUT_BYTES = 5 * 1024 * 1024
 HUGE_OUTPUT_BYTES = 64 * 1024 * 1024
+OUTPUT_LIMIT_BYTES = 8 * 1024 * 1024
 MEMORY_LIMIT_KB = 65536
 
 SEGV = {
@@ -152,9 +153,9 @@ class Data(Base):
         sid = self.custom(src, 'c', tl=10000)
         f = self.final(sid)
         self.assertEqual(f[0], 'CUSTOM_RESULT', f)
-        # Either the Runner stops the program with a verdict or the file is bounded.
-        if f[5] != '-':
-            self.assertLessEqual(Path(f[5]).stat().st_size, HUGE_OUTPUT_BYTES)
+        # The Runner stops the program at the output limit and keeps the first 8 MiB.
+        self.assertEqual(f[2], 'OLE', f)
+        self.assertLessEqual(Path(f[5]).stat().st_size, OUTPUT_LIMIT_BYTES)
         self.assertAlive()
 
     def test_binary_output_survives_byte_for_byte(self):
