@@ -2,6 +2,7 @@
 #include "runner/execute.hpp"
 #include "runner/prepare.hpp"
 
+#include <fcntl.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -127,7 +128,7 @@ int main() {
     assert(chmod((tmp + "/real").c_str(), 0777) == 0);
     assert(prepare(new_id(), "python", source, tmp + "/real").internal_error);
 
-    // A tool crash is an infrastructure failure, even for valid source.
+    // A compiler that a signal ends gives CE with a diagnostic line. The source caused it.
     const string tool = tmp + "/gcc";
     ofstream(tool) << "#!/bin/sh\nkill -TERM $$\n";
     assert(chmod(tool.c_str(), 0700) == 0);
@@ -135,7 +136,25 @@ int main() {
     assert(setenv("PATH", tmp.c_str(), 1) == 0);
     const Prepared tool_failure = prepare(new_id(), "c", write_source("int main(void) {}"), tmp);
     assert(setenv("PATH", saved_path.c_str(), 1) == 0);
-    assert(!tool_failure.ok && tool_failure.internal_error);
+    assert(!tool_failure.ok && !tool_failure.internal_error);
+    assert(read_file(tool_failure.diag_path).find("Compile stopped: signal 15") != string::npos);
+
+    // A missing compiler is an infrastructure failure.
+    assert(setenv("PATH", (tmp + "/nowhere").c_str(), 1) == 0);
+    const Prepared no_tool = prepare(new_id(), "c", write_source("int main(void) {}"), tmp);
+    assert(setenv("PATH", saved_path.c_str(), 1) == 0);
+    assert(!no_tool.ok && no_tool.internal_error);
+
+    // A compiler that a limit ends gives CE, also.
+    for (const char* stop : {"TLE", "MLE"}) {
+        const RunResult limited{stop, 0, 0};
+        const int source_fd = open(write_source("int x;").c_str(), O_RDONLY);
+        const Prepared p = prepare(new_id(), "c", source_fd, tmp,
+                                   nullptr, nullptr, [&](const RunSpec&) { return limited; });
+        close(source_fd);
+        assert(!p.ok && !p.internal_error);
+        assert(read_file(p.diag_path).find(string("Compile stopped: ") + (string(stop) == "TLE" ? "time limit" : "memory limit")) != string::npos);
+    }
 
     fs::remove_all(tmp);
     assert(waitpid(-1, nullptr, WNOHANG) == -1 && errno == ECHILD);  // no zombie

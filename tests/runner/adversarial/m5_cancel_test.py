@@ -119,7 +119,9 @@ class Cancel(Base):
         got = {f[1] for f in res}
         # A victim may finish before the cancel arrives. A survivor must always finish.
         self.assertTrue(survivors <= got, f'{len(survivors - got)} survivors lost')
-        self.assertLessEqual(max_overlap([self.interval(f) for f in res]), MAX_ACTIVE_JOBS)
+        # CANCEL removes the output of a victim that had already finished, so skip those files.
+        self.assertLessEqual(max_overlap([self.interval(f) for f in res if f[1] in survivors or os.path.exists(f[6])]),
+                             MAX_ACTIVE_JOBS)
         self.assertTrue(self.s.alive())
         # Slots still work.
         t = [self.submit(500 + i) for i in range(4)]

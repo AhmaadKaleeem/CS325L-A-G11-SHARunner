@@ -1,6 +1,7 @@
 #include "runner/execute.hpp"
 #include "runner/jail_init.hpp"
 #include "runner/fd.hpp"
+#include "runner/jail.hpp"
 #include "runner/resource_monitor.hpp"
 #include "runner/signals.hpp"
 
@@ -40,6 +41,18 @@ constexpr rlim_t kAddressSpaceHeadroomKb = 256 * 1024;
 // shortcut: fixed ceiling; if the user can have more tasks, count them and add headroom.
 constexpr rlim_t kMaxUserTasks = 4096;
 constexpr size_t kMaxOutputBytes = 8 * 1024 * 1024;
+// A program or compiler can write one file this large. A write past it raises SIGXFSZ.
+// Judged output is a pipe, so it is not a file and the 8 MiB cap above still decides OLE.
+constexpr rlim_t kMaxFileBytes = 16 * 1024 * 1024;
+// A program gets no core file.
+constexpr rlim_t kMaxCoreBytes = 0;
+// The error stream of the compiler goes to a file. The file keeps this many bytes.
+constexpr size_t kMaxErrorBytes = 64 * 1024;
+// The fallback for close_range() marks at most this many descriptors.
+constexpr int kMaxScannedDescriptors = 1 << 16;
+// The program does not inherit the environment of the Runner. It gets these variables only.
+constexpr const char* kChildPath = "/usr/local/bin:/usr/bin:/bin";
+constexpr const char* kChildLanguage = "C.UTF-8";
 constexpr int kChildCheckMs = 50;
 constexpr chrono::milliseconds kMonitorDeadlineFallback{50};
 constexpr chrono::milliseconds kTerminationGrace{500};
@@ -294,7 +307,10 @@ struct Child {
     }
 };
 
-bool transfer(Child& child, int input, int output, Fd& to_child, Fd& from_child) {
+// err_from: the error stream of the program, if the caller wants it kept in a file (err_output).
+// The file gets at most kMaxErrorBytes. The rest is read and dropped, so that the program never blocks.
+bool transfer(Child& child, int input, int output, Fd& to_child, Fd& from_child, Fd& err_from, int err_output) {
+    size_t total_error = 0;
     char in_buffer[8192], out_buffer[8192];
     size_t in_offset = 0, in_size = 0, total_output = 0;
 
@@ -310,15 +326,16 @@ bool transfer(Child& child, int input, int output, Fd& to_child, Fd& from_child)
         }
         // A descendant can hold stdout open. Drain buffered bytes after the direct child exits.
         if (child.reaped) to_child.reset();
-        if (child.reaped && from_child.get() < 0) return true;
+        if (child.reaped && from_child.get() < 0 && err_from.get() < 0) return true;
 
         if (!child.check_deadline()) return false;
         const int wake_fd = !child.reaped && child.signals ? child.signals->fd() : -1;
         const int monitor_fd = !child.reaped && child.monitor ? child.monitor->fd() : -1;
         const int control_fd = child.reaped ? -1 : child.control_fd;
         pollfd pipes[]{{from_child.get(), POLLIN, 0}, {to_child.get(), POLLOUT, 0},
-                       {wake_fd, POLLIN, 0}, {monitor_fd, POLLIN, 0}, {control_fd, POLLIN, 0}};
-        const int ready = poll(pipes, 5, child.poll_timeout_ms());
+                       {wake_fd, POLLIN, 0}, {monitor_fd, POLLIN, 0}, {control_fd, POLLIN, 0},
+                       {err_from.get(), POLLIN, 0}};
+        const int ready = poll(pipes, 6, child.poll_timeout_ms());
         if (ready < 0 && errno == EINTR) continue;
         if (ready < 0 || (pipes[0].revents & (POLLERR | POLLNVAL)) ||
             (pipes[1].revents & (POLLERR | POLLHUP | POLLNVAL)) ||
@@ -352,6 +369,19 @@ bool transfer(Child& child, int input, int output, Fd& to_child, Fd& from_child)
                     child.output_limit_hit = true;
                     return false;
                 }
+            }
+        }
+
+        if (pipes[5].revents & (POLLIN | POLLHUP)) {
+            char error_buffer[4096];
+            const ssize_t count = read_bytes(err_from.get(), error_buffer, sizeof error_buffer);
+            if (count == 0) err_from.reset();
+            else if (count < 0) {
+                if (errno != EAGAIN) err_from.reset();
+            } else if (total_error < kMaxErrorBytes) {
+                const size_t keep = min<size_t>(count, kMaxErrorBytes - total_error);
+                total_error += keep;
+                if (write_bytes(err_output, error_buffer, keep) < 0) return false;
             }
         }
 
@@ -397,11 +427,11 @@ vector<string> executable_paths(const string& program) {
     }
 }
 
-// Child only. Search paths and argument storage come from the dispatcher.
-void exec_candidates(const char* const* paths, char* const* argv) {
+// Child only. Search paths, arguments and environment come from the parent.
+void exec_candidates(const char* const* paths, char* const* argv, char* const* envp) {
     bool denied = false;
     for (; *paths; ++paths) {
-        execv(*paths, argv);
+        execve(*paths, argv, envp);
         if (errno == EACCES) denied = true;
         else if (errno != ENOENT && errno != ENOTDIR) return;
     }
@@ -416,7 +446,32 @@ bool prepare_limit(int resource, rlim_t soft, rlim_t hard, rlimit& wanted) {
     return true;
 }
 
+// <root>/run/<32 hex digits>: the workspace layout of the Runner. Empty root if dir is another path.
+JailPaths session_paths(const string& dir) {
+    constexpr string_view kRunPart = "/run/";
+    constexpr size_t kIdLength = 32;
+    JailPaths paths;
+    const size_t at = dir.rfind(kRunPart);
+    if (at == dir.npos || at == 0 || dir.size() != at + kRunPart.size() + kIdLength ||
+        dir.find_first_not_of("0123456789abcdef", at + kRunPart.size()) != dir.npos) return paths;
+    paths.root = dir.substr(0, at);
+    paths.run = paths.root + "/run";
+    paths.own = dir;
+    return paths;
+}
+
 }  // namespace
+
+bool mark_descriptors_cloexec(int first, int end, bool try_close_range) {
+    if (try_close_range) {
+        if (close_range(first, ~0U, CLOSE_RANGE_CLOEXEC) == 0) return true;
+        if (errno != ENOSYS && errno != EINVAL) return false;
+    }
+    for (int fd = first; fd < end; ++fd) {
+        if (fcntl(fd, F_SETFD, FD_CLOEXEC) != 0 && errno != EBADF) return false;
+    }
+    return true;
+}
 
 RunResult execute(const RunSpec& spec, RunnerSignals* signals, ResourceMonitor* monitor) {
     const RunResult failed{"IE", 0, 0};
@@ -427,7 +482,7 @@ RunResult execute(const RunSpec& spec, RunnerSignals* signals, ResourceMonitor* 
     for (const string& arg : spec.argv) argv.push_back(const_cast<char*>(arg.c_str()));
     argv.push_back(nullptr);
     char* const* child_argv = argv.data();
-    const auto candidates = monitor ? executable_paths(spec.argv.front()) : vector<string>{};
+    const auto candidates = executable_paths(spec.argv.front());
     vector<const char*> paths;
     for (const auto& candidate : candidates) paths.push_back(candidate.c_str());
     paths.push_back(nullptr);
@@ -443,22 +498,30 @@ RunResult execute(const RunSpec& spec, RunnerSignals* signals, ResourceMonitor* 
     const int input = spec.input_fd < 0 ? in_file.get() : spec.input_fd;
     if (input < 0) return failed;
     Fd out_file(spec.output_fd < 0 ? open_stream(dir_fd, spec.out_path, write_flags) : -1);
+    // A file for the error stream is written by this process, so that its size has a cap.
+    const bool keep_errors = !spec.err_path.empty() && spec.err_path != "/dev/null";
+    Fd err_file(keep_errors ? open_stream(dir_fd, spec.err_path, write_flags) : -1);
+    if (keep_errors && err_file.get() < 0) return failed;
     const int output = spec.output_fd < 0 ? out_file.get() : spec.output_fd;
     if (output < 0) return failed;
 
     const rlim_t cpu_s = (spec.tl_ms + kCpuTickToleranceMs) / 1000 + 1;  // whole seconds
 
     const rlim_t as_bytes = (static_cast<rlim_t>(spec.ml_kb) + kAddressSpaceHeadroomKb) * 1024;
-    rlimit cpu_limit{}, address_limit{}, task_limit{};
+    rlimit cpu_limit{}, address_limit{}, task_limit{}, file_limit{}, core_limit{};
     if (!prepare_limit(RLIMIT_CPU, cpu_s, cpu_s + 1, cpu_limit) ||
+        !prepare_limit(RLIMIT_FSIZE, kMaxFileBytes, kMaxFileBytes, file_limit) ||
+        !prepare_limit(RLIMIT_CORE, kMaxCoreBytes, kMaxCoreBytes, core_limit) ||
         !prepare_limit(RLIMIT_AS, as_bytes, as_bytes, address_limit) ||
         (!spec.skip_task_limit && !prepare_limit(RLIMIT_NPROC, kMaxUserTasks, kMaxUserTasks, task_limit)))
         return failed;
 
     Fd child_input, to_child, from_child, child_output, error_read, error_write, result_read, result_write;
+    Fd err_from, err_to;  // error stream of the program, if it goes to a file
     if (!make_pipe(child_input, to_child) || !make_pipe(from_child, child_output) ||
         !make_pipe(error_read, error_write) || !nonblocking(to_child.get()) ||
         !nonblocking(from_child.get()) ||
+        (keep_errors && (!make_pipe(err_from, err_to) || !nonblocking(err_from.get()))) ||
         (spec.jailed && (!make_pipe(result_read, result_write) || !nonblocking(result_read.get()))))
         return failed;
 
@@ -468,6 +531,20 @@ RunResult execute(const RunSpec& spec, RunnerSignals* signals, ResourceMonitor* 
     child_interrupt.sa_handler = SIG_DFL;
     sigemptyset(&child_interrupt.sa_mask);
     const pid_t supervisor = getpid();
+    // Prepare the private session view and the environment here. The child must not allocate memory.
+    const JailPaths session = spec.jailed && dir ? session_paths(spec.dir) : JailPaths{};
+    const JailPaths* mounts = session.root.empty() ? nullptr : &session;
+    const string home = spec.dir.empty() ? "/" : spec.dir;
+    const vector<string> environment{string("PATH=") + kChildPath, "HOME=" + home,
+                                     string("LANG=") + kChildLanguage, "PYTHONDONTWRITEBYTECODE=1"};
+    vector<char*> envp;
+    for (const string& variable : environment) envp.push_back(const_cast<char*>(variable.c_str()));
+    envp.push_back(nullptr);
+    rlimit descriptor_limit{};
+    const int descriptor_end = getrlimit(RLIMIT_NOFILE, &descriptor_limit) == 0 && descriptor_limit.rlim_cur < kMaxScannedDescriptors
+                                   ? static_cast<int>(descriptor_limit.rlim_cur)
+                                   : kMaxScannedDescriptors;
+
     pid_t pid = fork();
     if (pid == 0) {
         bool ready = (!spec.stop_with_supervisor ||
@@ -476,22 +553,29 @@ RunResult execute(const RunSpec& spec, RunnerSignals* signals, ResourceMonitor* 
                        (spec.jailed || getppid() == supervisor))) &&
                      setpgid(0, 0) == 0;
         if (ready && spec.jailed) {
-            // This process is PID 1 of the jail. It stays as init. The program is its child.
-            const pid_t program = fork();
+            // This process is PID 1 of the jail. It gets a private /proc and hides the other
+            // workspaces. It stays as init. The program is its child.
+            ready = setup_jail_mounts(mounts);
+            const pid_t program = ready ? fork() : -1;
             if (program > 0) run_jail_init(program, result_write.get());
             ready = program == 0;
         }
+        // The own workspace is bound at its old path. Enter it by path, so that getcwd() works.
+        if (ready && spec.jailed && mounts) ready = chdir(dir) == 0;
         if (ready && (!signals || sigaction(SIGINT, &child_interrupt, nullptr) == 0) &&
-            (!dir || fchdir(dir_fd) == 0) && dup2(child_input.get(), 0) >= 0 &&
-            dup2(child_output.get(), 1) >= 0 && redirect(err, write_flags, 2) &&
-            close_range(3, ~0U, CLOSE_RANGE_CLOEXEC) == 0 &&
+            (!dir || mounts || fchdir(dir_fd) == 0) && dup2(child_input.get(), 0) >= 0 &&
+            dup2(child_output.get(), 1) >= 0 &&
+            (keep_errors ? dup2(err_to.get(), 2) >= 0 : redirect(err, write_flags, 2)) &&
+            signal(SIGXFSZ, SIG_DFL) != SIG_ERR &&
+            mark_descriptors_cloexec(3, descriptor_end) &&
             // Before the address-space limit: the trace set-up must not run out of memory.
             (!spec.jailed || trace_memory_requests()) &&
             // SIGXCPU at the soft limit, SIGKILL at the hard limit.
             setrlimit(RLIMIT_CPU, &cpu_limit) == 0 && setrlimit(RLIMIT_AS, &address_limit) == 0 &&
+            // SIGXFSZ ends a program that writes a file past the limit.
+            setrlimit(RLIMIT_FSIZE, &file_limit) == 0 && setrlimit(RLIMIT_CORE, &core_limit) == 0 &&
             (spec.skip_task_limit || setrlimit(RLIMIT_NPROC, &task_limit) == 0)) {
-            if (monitor) exec_candidates(child_paths, child_argv);
-            else execvp(child_argv[0], child_argv);
+            exec_candidates(child_paths, child_argv, envp.data());
         }
         int child_errno = errno;
         (void)!write_bytes(error_write.get(), &child_errno, sizeof child_errno);
@@ -502,6 +586,7 @@ RunResult execute(const RunSpec& spec, RunnerSignals* signals, ResourceMonitor* 
     const LiveChild live_child(pid);
     // Keep the stdin read end until transfer ends, so writes cannot raise SIGPIPE.
     child_output.reset();
+    err_to.reset();
     error_write.reset();
     // The parent must confirm the group before any group signal is allowed.
     if (setpgid(pid, pid) != 0 && getpgid(pid) != pid) {
@@ -517,7 +602,7 @@ RunResult execute(const RunSpec& spec, RunnerSignals* signals, ResourceMonitor* 
     child.control_fd = spec.control_fd;
     child.spec = &spec;
     result_write.reset();
-    const bool transferred = transfer(child, input, output, to_child, from_child);
+    const bool transferred = transfer(child, input, output, to_child, from_child, err_from, err_file.get());
     const long sampled_peak_kb = monitor ? monitor->peak_kb() : 0;
     const bool monitor_expired = monitor && monitor->expired();
     if (monitor) monitor->unwatch();

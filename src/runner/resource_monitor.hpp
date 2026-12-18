@@ -15,9 +15,10 @@
 struct TreeUse {
     long rss_kb = 0;      // resident memory, KiB. Shared pages count once (proportional size).
     long cpu_ticks = 0;   // user + system CPU time, in clock ticks
+    long descendants = 0; // descendants that were read, without the process itself
 };
 
-// process_fd: an open /proc/<pid> directory. At most 256 processes are read.
+// process_fd: an open /proc/<pid> directory. At most 1024 processes are read.
 TreeUse read_tree_use(int process_fd);
 
 class ResourceMonitor {

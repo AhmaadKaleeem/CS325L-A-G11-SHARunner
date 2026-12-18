@@ -1,6 +1,7 @@
 #undef NDEBUG
 #include "runner/execute.hpp"
 
+#include <fcntl.h>
 #include <sys/prctl.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -221,6 +222,42 @@ int main() {
     assert(dup2(1, 9) == 9);
     assert(sh("test ! -e /proc/self/fd/9").exit == "EXIT:0");
     close(9);
+
+
+    // The program does not inherit the environment of the Runner.
+    assert(setenv("SHA_TEST_SECRET", "hidden", 1) == 0);
+    assert(sh("test -z \"$SHA_TEST_SECRET\" && test -n \"$PATH\" && test \"$LANG\" = C.UTF-8").exit == "EXIT:0");
+    assert(sh("test \"$PYTHONDONTWRITEBYTECODE\" = 1").exit == "EXIT:0");
+    unsetenv("SHA_TEST_SECRET");
+
+    // File size and core limits: a write past 16 MiB ends the program with SIGXFSZ.
+    assert(sh("ulimit -f; ulimit -c").exit == "EXIT:0");
+    assert(sh("test \"$(ulimit -c)\" = 0 && test \"$(ulimit -f)\" != unlimited").exit == "EXIT:0");
+    assert(run({"python3", "-c", "import resource, signal\n"
+                                 "signal.signal(signal.SIGXFSZ, signal.SIG_DFL)\n"
+                                 "f = open('/tmp/sharunner-fsize-test', 'wb')\n"
+                                 "for i in range(40): f.write(b'A' * (1 << 20)); f.flush()\n"}).exit ==
+           "SIG:" + to_string(SIGXFSZ));
+    assert(filesystem::file_size("/tmp/sharunner-fsize-test") <= 16 * 1024 * 1024);
+    filesystem::remove("/tmp/sharunner-fsize-test");
+
+    // Without close_range, a loop marks each descriptor as close-on-exec.
+    for (const bool try_close_range : {true, false}) {
+        int ends[2];
+        assert(pipe(ends) == 0);
+        const pid_t pid = fork();
+        if (pid == 0) {
+            const int high = dup2(ends[0], 70);
+            const bool marked = mark_descriptors_cloexec(3, 100, try_close_range);
+            const bool flagged = (fcntl(ends[0], F_GETFD) & FD_CLOEXEC) && (fcntl(ends[1], F_GETFD) & FD_CLOEXEC) &&
+                                 (fcntl(high, F_GETFD) & FD_CLOEXEC);
+            _exit(marked && flagged && fcntl(0, F_GETFD) >= 0 && !(fcntl(0, F_GETFD) & FD_CLOEXEC) ? 0 : 1);
+        }
+        int status = 0;
+        assert(waitpid(pid, &status, 0) == pid && WIFEXITED(status) && WEXITSTATUS(status) == 0);
+        close(ends[0]);
+        close(ends[1]);
+    }
 
     assert(waitpid(-1, nullptr, WNOHANG) == -1 && errno == ECHILD);  // no zombie
 }

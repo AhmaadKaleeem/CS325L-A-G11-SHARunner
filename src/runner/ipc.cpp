@@ -12,6 +12,7 @@
 #include <linux/openat2.h>
 #include <poll.h>
 #include <pthread.h>
+#include <sys/resource.h>
 #include <sys/prctl.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
@@ -24,6 +25,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <deque>
+#include <filesystem>
 #include <map>
 #include <memory>
 #include <set>
@@ -163,6 +165,29 @@ vector<string> fields(const string& frame) {
     return result;
 }
 
+// The ids that the Runner remembers only to ignore a repeated request. The oldest id leaves when
+// the set is full, so a long session does not grow without bound.
+constexpr size_t kRememberedIdLimit = 4096;
+
+class RememberedIds {
+public:
+    bool insert(const string& id) {
+        if (!ids_.insert(id).second) return false;
+        order_.push_back(id);
+        if (order_.size() > kRememberedIdLimit) {
+            ids_.erase(order_.front());
+            order_.pop_front();
+        }
+        return true;
+    }
+    size_t count(const string& id) const { return ids_.count(id); }
+    void erase(const string& id) { ids_.erase(id); }  // the stale entry in order_ leaves later
+
+private:
+    set<string> ids_;
+    deque<string> order_;
+};
+
 struct Submission {
     vector<string> request;
     Prepared program;
@@ -191,7 +216,7 @@ public:
             !positive(message[4], tl_ms) || !positive(message[5], ml_kb)) return true;
 
         // A repeated or conflicting SUB changes nothing. The first request stays valid.
-        if (submissions_.count(id)) return true;
+        if (known(id)) return true;
 
         auto source = make_shared<Fd>(open_beneath(directory_, relative(path), O_RDONLY));
         // A symlink or escape attempt is hostile. Drop it without a reply.
@@ -216,7 +241,8 @@ public:
             lane.publish([this, id, program = move(program), cleanup_failed]() mutable {
                 if (cleanup_failed) return false;
                 if (cancelled_.count(id)) {
-                    if (cleanup_reported_.insert(id).second) emit_event("CLEANUP|" + id + "|0|CLEANED|0|0\n");
+                    retire(id, true);
+                    if (cleanup_reported_.insert(id)) emit_event("CLEANUP|" + id + "|0|CLEANED|0|0\n");
                     return true;
                 }
                 const string bin = program.ok ? program.argv.back() : "-";
@@ -257,13 +283,14 @@ public:
         if (!valid_id(id) || (language != "c" && language != "cpp" && language != "python") ||
             !under(message[3], stage) || !under(message[4], stage) ||
             !positive(message[5], tl_ms) || !positive(message[6], ml_kb)) return true;
-        if (submissions_.count(id)) return true;
+        if (known(id)) return true;
 
         auto source = make_shared<Fd>(open_beneath(directory_, relative(message[3]), O_RDONLY));
         if (source->get() < 0 && (errno == ELOOP || errno == EXDEV)) return true;
         submissions_.emplace(id, Submission{message, {}, tl_ms, ml_kb, {}});
         if (source->get() < 0 || !regular(source->get())) {
             emit_event("CUSTOM_RESULT|" + id + "|IE|0|0|-\n");
+            finish_custom(id);
             return true;
         }
         return jobs_.enqueue(id, [this, message, id, language, source, tl_ms, ml_kb](JobPool::Lane& lane) {
@@ -287,12 +314,16 @@ public:
             lane.publish([this, id, program = move(program), cleanup_failed] {
                 if (cleanup_failed) return false;
                 if (cancelled_.count(id)) {
-                    if (cleanup_reported_.insert(id).second) emit_event("CLEANUP|" + id + "|0|CLEANED|0|0\n");
-                } else if (program.internal_error || program.diag_path.empty()) {
+                    retire(id, true);
+                    if (cleanup_reported_.insert(id)) emit_event("CLEANUP|" + id + "|0|CLEANED|0|0\n");
+                    return true;
+                }
+                if (program.internal_error || program.diag_path.empty()) {
                     emit_event("CUSTOM_RESULT|" + id + "|IE|0|0|-\n");
                 } else {
                     emit_event("CUSTOM_CE|" + id + "|" + program.diag_path + "\n");
                 }
+                finish_custom(id);
                 return true;
             });
         });
@@ -303,9 +334,10 @@ public:
         if (message.size() != 3 || message[0] != "CANCEL" || !valid_id(message[1]) || !valid_id(message[2]))
             return true;
         const string& id = message[1];
-        if (!cancelled_.insert(id).second) return true;
+        if (!cancelled_.insert(id)) return true;
         if (jobs_.cancel(id)) return true;
-        if (submissions_.count(id)) {
+        if (submissions_.count(id) || finished_.count(id)) {
+            retire(id, true);
             cleanup_reported_.insert(id);
             emit_event("CLEANUP|" + id + "|0|CLEANED|0|0\n");
         } else {
@@ -316,6 +348,26 @@ public:
     }
 
 private:
+    bool known(const string& id) const {
+        return submissions_.count(id) || cancelled_.count(id) || finished_.count(id);
+    }
+
+    // Forgets the submission. A cancelled id stays in cancelled_, so a repeated request is ignored.
+    // The workspace of a cancelled job goes too: the Contest cancels a judged submission when it
+    // has read the last RES, and no job runs for the id at this point. Removal is best effort.
+    void retire(const string& id, bool remove_workspace) {
+        submissions_.erase(id);
+        if (!remove_workspace) return;
+        error_code ignored;
+        filesystem::remove_all(root_ + "/run/" + id, ignored);
+    }
+
+    // A custom run is one job. The GUI owns its files after the last frame.
+    void finish_custom(const string& id) {
+        submissions_.erase(id);
+        finished_.insert(id);
+    }
+
     void run_job(const vector<string>& message, int ordinal, const Prepared& program,
                  int tl_ms, int ml_kb, JobPool::Lane& lane, bool custom = false) {
         // A custom run answers on stdout. A judged run answers the Checker.
@@ -363,23 +415,25 @@ private:
             }
         }
         if (result.exit == "IE") path = "-";
-        lane.publish([this, deliver, custom, id = message[1], key, path, result, dir = program.dir, name,
+        lane.publish([this, deliver, custom, id = message[1], key, path, result,
                       terminal_cleanup = move(terminal_cleanup)] {
             if (!result.group_clean) return false;
             if (result.cancelled) {
-                if (cleanup_reported_.insert(id).second && !terminal_cleanup.empty()) emit_event(terminal_cleanup);
+                retire(id, true);
+                if (cleanup_reported_.insert(id) && !terminal_cleanup.empty()) emit_event(terminal_cleanup);
                 return true;
             }
             if (cancelled_.count(id)) {
-                Fd workspace(open_beneath(directory_, relative(dir), O_DIRECTORY));
-                if (workspace.get() >= 0 && path != "-") unlinkat(workspace.get(), name.c_str(), 0);
-                if (cleanup_reported_.insert(id).second)
+                retire(id, true);  // removes the output file with the workspace
+                if (cleanup_reported_.insert(id))
                     emit_event("CLEANUP|" + key + "|CLEANED|" + to_string(result.reaped) + "|0\n");
                 return true;
             }
             const string tail = "|" + result.exit + "|" + to_string(result.cpu_ms) + "|" +
                                 to_string(result.peak_kb) + "|" + path + "\n";
-            return deliver(custom ? "CUSTOM_RESULT|" + id + tail : "RES|" + key + tail);
+            const bool delivered = deliver(custom ? "CUSTOM_RESULT|" + id + tail : "RES|" + key + tail);
+            if (custom) finish_custom(id);
+            return delivered;
         });
     }
 
@@ -392,8 +446,9 @@ private:
     ResourceMonitor& monitor_;
     JobPool& jobs_;
     map<string, Submission> submissions_;
-    set<string> cancelled_;
-    set<string> cleanup_reported_;
+    RememberedIds cancelled_;   // ids that were cancelled, kept to ignore repeats
+    RememberedIds cleanup_reported_;
+    RememberedIds finished_;    // custom runs that sent their last frame
 };
 
 struct Inbound {
@@ -428,6 +483,15 @@ struct Inbound {
         return true;
     }
 };
+
+// A launcher can lower the soft descriptor limit under the poll set of the Runner. Move it up to the
+// hard limit. Return false if nothing changed.
+bool raise_descriptor_limit() {
+    rlimit limit{};
+    if (getrlimit(RLIMIT_NOFILE, &limit) != 0 || limit.rlim_cur >= limit.rlim_max) return false;
+    limit.rlim_cur = limit.rlim_max;
+    return setrlimit(RLIMIT_NOFILE, &limit) == 0;
+}
 
 bool serve(const string& root, RunnerSignals& signals, ResourceMonitor& monitor, JobPool& jobs) {
     if (!valid_path(root)) return false;
@@ -483,6 +547,8 @@ bool serve(const string& root, RunnerSignals& signals, ResourceMonitor& monitor,
                           {closing ? -1 : parent_exit.get(), POLLIN, 0}};
         const int ready = poll(channels, 7, closing ? -1 : outbound.timeout_ms());
         if (ready < 0 && errno == EINTR) continue;
+        // poll gives EINVAL when its set is larger than the descriptor limit. Raise the soft limit.
+        if (ready < 0 && errno == EINVAL && raise_descriptor_limit()) continue;
         if (ready < 0) {
             healthy = false;
             continue;
@@ -551,6 +617,7 @@ bool run_service(const string& root) {
 
 int main(int argc, char* argv[]) {
     signal(SIGPIPE, SIG_IGN);  // First, so an early broken pipe cannot kill the Runner.
+    signal(SIGXFSZ, SIG_IGN);  // A file limit of the launcher gives EFBIG, not a signal. A program gets SIG_DFL again.
     if (getuid() == 0 || geteuid() == 0) {
         fputs("Runner requires an unprivileged user.\n", stderr);
         return 1;

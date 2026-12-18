@@ -60,3 +60,9 @@ RunResult execute(const RunSpec& spec, RunnerSignals* signals = nullptr,
 
 // Service shutdown only, after all execution helpers were joined and reaped.
 bool clean_adopted_children();
+
+// Marks the descriptors from first up to, not including, end as close-on-exec. Uses
+// close_range() when the kernel has it (Linux 5.11). If close_range is missing or fails with
+// ENOSYS or EINVAL, it sets the flag on each descriptor. A closed descriptor is skipped. Calls
+// only async-signal-safe functions. try_close_range = false forces the fallback, for tests.
+bool mark_descriptors_cloexec(int first, int end, bool try_close_range = true);

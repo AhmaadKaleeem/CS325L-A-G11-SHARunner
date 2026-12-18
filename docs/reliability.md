@@ -9,6 +9,10 @@ The Runner runs code that students wrote. Treat that code as hostile. Treat the 
 | Actor | Can do | Defence | Test |
 |---|---|---|---|
 | Judged program | Signal the helper or the Runner | PID namespace hides them | `runner_isolation` |
+| Judged program | List host processes, read `tests/`, or change the output or program of another submission | Private `/proc` and a tmpfs over the session directory. Only the own workspace stays | `runner_hardening` |
+| Judged program | Read secrets from the environment of the Runner | Minimal environment | `runner_hardening` |
+| Judged program | Write a huge file or a core file | `RLIMIT_FSIZE` 16 MiB (SIGXFSZ), `RLIMIT_CORE` 0 | `runner_hardening`, `execute` |
+| Judged program | Stop the compiler with a macro bomb | Compile limits. The result is CE, not IE | `runner_hardening`, `prepare` |
 | Judged program | Fork bomb | `RLIMIT_NPROC` 4096, deadline, jail kill | `runner_isolation` |
 | Judged program | Escape with `setsid` or a double fork | Jail: the kernel kills all members | `runner_isolation`, `runner_ipc` |
 | Judged program | Fill memory in a child process | Monitor sums the whole process tree | `resource_monitor`, `runner_limits` |
@@ -29,7 +33,9 @@ The Runner runs code that students wrote. Treat that code as hostile. Treat the 
 - **Memory check support.** The denied-request check needs `ptrace` and `seccomp` and runs on x86-64 and AArch64. Elsewhere, a failed allocation shows as a runtime error.
 - **CPU sampling.** TLE for a compute loop arrives up to 50 ms after the limit. CPU time of a descendant that already exited is counted only after its parent reaps it.
 - **Blocked programs.** A program that sleeps is stopped at `2 × limit + 1 s`, not at the limit.
-- **Network and files.** The jail does not hide the network or the file system. Add a mount and network namespace if the course requires it.
+- **Network and files.** The jail does not hide the network. It hides the session directory but not `/tmp` or the rest of the file system. Add a network namespace if the course requires it.
+- **Mount namespace.** The jail needs a private `/proc` and a tmpfs. A host that refuses them has no jail, and `SHARUNNER_REQUIRE_JAIL=1` stops the Runner there.
+- **Process tree sampling.** The monitor reads at most 1024 processes per sample. A tree larger than that is a fork bomb, which `RLIMIT_AS`, the task limit and the deadline end.
 
 ## CAP view
 
@@ -42,7 +48,9 @@ CAP is a useful lens at the boundary between the Contest, the Checker and the Ru
 - It stops reading new work (backpressure) instead of dropping work from a full queue.
 - If a helper dies in an unknown state, the Runner stops and does not send further results (ADR-002).
 
-The Contest owns the durable record. It must retry after `IE`. The Runner keeps no state that survives a restart, by design.
+The Contest owns the durable record. It must retry after `IE`. The Runner keeps no state that survives a restart, by design. A compile that a limit stops (time, memory, signal) is `CE`, not `IE`, so the Contest does not retry it.
+
+
 
 ## Maintainability
 
