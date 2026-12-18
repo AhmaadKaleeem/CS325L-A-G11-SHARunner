@@ -129,9 +129,11 @@ def run_case(binary, root):
         return line.decode().split('|')
 
     try:
-        with subprocess.Popen([binary, str(root)], preexec_fn=block_dispatch_signals,
+        session = '1' * 32
+        with subprocess.Popen([binary, str(root), session], preexec_fn=block_dispatch_signals,
                           stdin=subprocess.PIPE, stdout=subprocess.PIPE) as runner:
             try:
+                assert events(runner, 1) == [['READY', session]]
                 sub = f'SUB|{submission}|python|{source}|5000|262144\n'.encode()
                 overlong = sub.replace(b'|5000|', b'|' + b'0' * 4096 + b'5000|')
                 forbidden = sub.replace(os.fsencode(source), os.fsencode(stage / 'link'))
@@ -253,6 +255,7 @@ def run_case(binary, root):
                     assert not (workspace / 'output-3').exists(), 'Runner dispatched queued work'
                     assert not select.select([replies], [], [], 0)[0], 'Runner emitted a result on shutdown'
                     assert all(path.exists() for path in fifo), 'Runner removed session FIFOs'
+                    assert runner.stdout.read().decode().splitlines() == [f'STOPPED|{session}']
                     shutdown_ms = (monotonic() - shutdown_started) * 1000
                     print(f'M3: SIGINT reaped the active child and stopped Runner in {shutdown_ms:.1f} ms')
                 finally:

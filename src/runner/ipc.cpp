@@ -493,7 +493,8 @@ bool raise_descriptor_limit() {
     return setrlimit(RLIMIT_NOFILE, &limit) == 0;
 }
 
-bool serve(const string& root, RunnerSignals& signals, ResourceMonitor& monitor, JobPool& jobs) {
+bool serve(const string& root, const string& session, RunnerSignals& signals,
+           ResourceMonitor& monitor, JobPool& jobs) {
     if (!valid_path(root)) return false;
     Fd directory(open(root.c_str(), O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW));
     struct stat info{};
@@ -513,6 +514,7 @@ bool serve(const string& root, RunnerSignals& signals, ResourceMonitor& monitor,
     Inbound control_input(STDIN_FILENO);
     bool control_open = fstat(STDIN_FILENO, &stdin_info) == 0 && S_ISFIFO(stdin_info.st_mode) &&
                         control_input.limit > 0;
+    if (!session.empty() && !signals.stopping()) emit_event("READY|" + session + "\n");
     // Stop when the parent process ends. The Runner is a service of its parent, such as the GUI.
     // A pidfd reports the end of the whole process, not of the thread that started the Runner.
     const pid_t parent = getppid();
@@ -572,7 +574,7 @@ bool serve(const string& root, RunnerSignals& signals, ResourceMonitor& monitor,
     }
 }
 
-bool run_service(const string& root) {
+bool run_service(const string& root, const string& session) {
     sigset_t signals_to_dispatch;
     sigemptyset(&signals_to_dispatch);
     sigaddset(&signals_to_dispatch, SIGINT);
@@ -602,7 +604,7 @@ bool run_service(const string& root) {
             pthread_setname_np(pthread_self(), "sha-dispatch");
             RunnerSignals signals;
             if (signals.start()) {
-                stopped = serve(root, signals, monitor, jobs);
+                stopped = serve(root, session, signals, monitor, jobs);
                 if (!clean_adopted_children()) stopped = false;
             }
         });
@@ -623,11 +625,20 @@ int main(int argc, char* argv[]) {
         return 1;
     }
     if (argc > 1 && string_view(argv[1]) == "--execution-host") return execution_host(argc - 2, argv + 2);
-    if (argc > 2) {
-        fputs("Usage: sharunner-runner [session-root]\n", stderr);
+    if (argc > 3) {
+        fputs("Usage: sharunner-runner [session-root [session]]\n", stderr);
         return 2;
     }
-    if (run_service(argc == 2 ? argv[1] : "/tmp/sharunner")) return 0;
+    const string root = argc >= 2 ? argv[1] : "/tmp/sharunner";
+    const string session = argc == 3 ? argv[2] : "";
+    if (argc == 3 && !valid_id(session)) {
+        fputs("Runner: invalid session token.\n", stderr);
+        return 2;
+    }
+    if (run_service(root, session)) {
+        if (!session.empty()) emit_event("STOPPED|" + session + "\n");
+        return 0;
+    }
     fputs("Runner IPC session failed (IE).\n", stderr);
     return 1;
 }
