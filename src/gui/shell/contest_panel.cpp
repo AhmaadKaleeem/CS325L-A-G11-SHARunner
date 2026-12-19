@@ -132,6 +132,13 @@ private:
 };
 
 void cell(QTableWidget* target, int row, int col, const QString& text, const QString& tone = {}) {
+    if (auto* item = target->item(row, col)) {
+        item->setText(text);
+        const QVariant marker = tone.isEmpty() ? QVariant{} : QVariant(tone);
+        if (item->data(Qt::UserRole) != marker) item->setData(Qt::UserRole, marker);
+        item->setToolTip(text);
+        return;
+    }
     auto* item = new QTableWidgetItem(text);
     if (!tone.isEmpty()) item->setData(Qt::UserRole, tone);
     item->setToolTip(text);
@@ -347,6 +354,7 @@ QWidget* ContestPanel::buildResults() {
 
     pages->addWidget(buildProblems());
     connect(views, &QButtonGroup::idClicked, pages, &QStackedWidget::setCurrentIndex);
+    connect(this, &ContestPanel::solutionSent, views->button(1), &QAbstractButton::click);
     return frame;
 }
 
@@ -434,6 +442,7 @@ void ContestPanel::onSubmit() {
     }
     if (team_->findText(name) < 0) team_->addItem(name);
     hint_->setText(QStringLiteral("Solution sent."));
+    emit solutionSent();
 }
 
 void ContestPanel::onBrowseFile() {
@@ -518,33 +527,38 @@ void ContestPanel::refreshStandings() {
     updateSubmit();
 }
 
-void ContestPanel::refreshHistory() {
-    const QString selected = history_->currentRow() >= 0 && history_->item(history_->currentRow(), 0)
-        ? history_->item(history_->currentRow(), 0)->data(Qt::UserRole).toString() : QString{};
-    const auto& subs = controller_.submissions();
-    history_->setRowCount(subs.size());
-    historyEmpty_->setVisible(subs.isEmpty());
-    int keepRow = -1;
-    for (int i = 0; i < subs.size(); ++i) {
-        const auto& s = subs[i];
-        cell(history_, i, 0, s.id.left(8));
-        history_->item(i, 0)->setData(Qt::UserRole, s.id);
-        history_->item(i, 0)->setToolTip(s.id);
-        if (s.id == selected) keepRow = i;
-        cell(history_, i, 1, s.team);
-        cell(history_, i, 2, s.problem);
-        cell(history_, i, 3, s.lang);
-        cell(history_, i, 4, s.state);
-        const bool hasVerdict = !s.verdict.isEmpty() && s.verdict != QLatin1String("-");
-        const QString verdict = hasVerdict && !s.ratio.isEmpty()
-            ? QStringLiteral("%1 (%2)").arg(s.verdict, s.ratio) : s.verdict;
-        const QString tone = !hasVerdict ? QString{} : s.verdict == QLatin1String("AC")
-            ? QStringLiteral("finished") : QStringLiteral("runtime_error");
-        cell(history_, i, 5, verdict, tone);
-        cell(history_, i, 6, s.cleanup);
+void ContestPanel::refreshHistory(int row) {
+    const int count = int(controller_.submissions().size());
+    if (row < 0) {
+        history_->setRowCount(count);
+        for (int index = 0; index < count; ++index) updateHistoryRow(index);
+    } else {
+        if (history_->rowCount() < count) history_->insertRow(row);
+        updateHistoryRow(row);
     }
-    if (keepRow >= 0) history_->selectRow(keepRow);
+    historyEmpty_->setVisible(count == 0);
     updateCancelEnabled();
+}
+
+void ContestPanel::updateHistoryRow(int row) {
+    const auto& submission = controller_.submissions().at(row);
+    if (!history_->item(row, 0)) {
+        auto* id = new QTableWidgetItem(submission.id.left(8));
+        id->setData(Qt::UserRole, submission.id);
+        id->setToolTip(submission.id);
+        history_->setItem(row, 0, id);
+    }
+    cell(history_, row, 1, submission.team);
+    cell(history_, row, 2, submission.problem);
+    cell(history_, row, 3, submission.lang);
+    cell(history_, row, 4, submission.state);
+    const bool hasVerdict = !submission.verdict.isEmpty() && submission.verdict != QLatin1String("-");
+    const QString verdict = hasVerdict && !submission.ratio.isEmpty()
+        ? QStringLiteral("%1 (%2)").arg(submission.verdict, submission.ratio) : submission.verdict;
+    const QString tone = !hasVerdict ? QString{} : submission.verdict == QLatin1String("AC")
+        ? QStringLiteral("finished") : QStringLiteral("runtime_error");
+    cell(history_, row, 5, verdict, tone);
+    cell(history_, row, 6, submission.cleanup);
 }
 
 void ContestPanel::updateCancelEnabled() {

@@ -29,6 +29,9 @@ public:
     QLabel* timerLabel() const { return timer_; }
     QLabel* statusLabel() const { return status_; }
 
+signals:
+    void solutionSent();
+
 private:
     QWidget* buildClock();
     QWidget* buildSubmission();
@@ -39,7 +42,8 @@ private:
     void updateCancelEnabled();
     void refreshProblems();
     void refreshStandings();
-    void refreshHistory();
+    void refreshHistory(int row = -1);
+    void updateHistoryRow(int row);
     void editDuration();
     void editProblem();
     void onSubmit();
