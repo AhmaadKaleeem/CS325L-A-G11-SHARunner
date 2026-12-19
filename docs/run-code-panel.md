@@ -87,15 +87,13 @@ Decisions this document adds: Internal error shares the Runtime error colour. Te
 ## Type and spacing
 
 - UI font: the system font. Sizes: 12 px (labels, line numbers), 13 px (body, controls), 15 px semibold (headings).
-- Code font: the system fixed font at 13 px, 20 px line height. Use it for the editor, input, output, compiler messages and the time and memory values.
+- Use the system fixed font. Set the editor text to 14 px.
 - Spacing steps: 4, 8, 12, 20 and 32 px. Toolbar height is 44 px. Control height is 28 px. Control radius is 4 px.
 
-## Motion
+## Workspace
 
-Two cues only. Both turn off when the OS asks for reduced motion.
-
-1. The Running dot pulses between 100% and 38.2% opacity every 1000 ms.
-2. On cancel, the button label changes to "Stopping…" at once. Its fill crossfades over 150 ms.
+Use the left pane for code. Use the right pane for input and output.
+Drag the divider to adjust each pane. Read the status next to **Run Code**.
 
 ## Metrics and text
 
@@ -103,7 +101,7 @@ Two cues only. Both turn off when the OS asks for reduced motion.
 - Memory is peak memory in KB with thousands separators.
 - Before and during a run, both show "-". The panel shows final values only.
 - A time-limit result reads "1,003 ms of 1,000 ms limit". A memory-limit result reads "65,700 KB of 65,536 KB limit".
-- Output is not streamed. The status shows "Compiling…", then "Running…" after `CUSTOM_COMPILED`, until the result arrives.
+- Read **Compiling** until `CUSTOM_COMPILED` arrives. Read **Running** until the result arrives.
 
 ### States
 
@@ -127,9 +125,9 @@ Custom runs have no Accepted or Wrong Answer verdict. The status "Finished" repl
 
 ### Strings
 
-- Buttons: "Run code", "Cancel run", "Stopping…".
-- Labels: "Language", "Source code", "Input", "Compile errors", "Program output", "CPU time (ms)", "Peak memory (KB)", "Status".
-- Placeholders: "Type your program here." and "Type what your program reads. Leave empty if none."
+- Use **Run Code** or **Cancel Run**. Wait while **Stopping** appears.
+- Enter code in **Source Code**. Use **Input** for optional program input.
+- Read **Compiler Errors**, **Program Output**, **CPU Time (ms)** and **Peak Memory (KB)**.
 - Compile error: "Compile error. Fix the lines below, then run again."
 - Time limit: "Time limit exceeded. Your program ran longer than {limit} ms. Check for loops that never end."
 - Memory limit: "Memory limit exceeded. Your program used more than {limit} KB. Use less memory, then run again."
@@ -189,4 +187,3 @@ The Runner sends `CUSTOM_COMPILED` and the panel uses it. See "Custom run status
 - **Compiling and Running.** The panel shows "Compiling…" from the click. It shows "Running…" when `CUSTOM_COMPILED` arrives. A compile error ends the run from Compiling with `CUSTOM_CE`. Cancel works in both states.
 - The Runner now implements `CUSTOM`. The panel removes `stage/<id>/` and `run/<id>/` after it reads the result.
 - **Output limit.** The panel shows the first 256 KiB of the output. The Runner stops a custom program that writes more than 8 MiB and reports `OLE`. The panel then shows "Output limit exceeded" and the first 256 KiB of the output.
-- Reduced motion: set `SHARUNNER_REDUCED_MOTION=1` to stop the running-dot pulse.

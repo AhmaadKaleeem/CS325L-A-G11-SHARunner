@@ -98,7 +98,7 @@ private slots:
         o.verdict = Verdict::TimeLimit;
         o.limitMs = 1000;
         QVERIFY(verdictMessage(o).contains("1,000 ms"));
-        QCOMPARE(statusText(RunState::Terminating, Verdict::None), QStringLiteral("Stopping…"));
+        QCOMPARE(statusText(RunState::Terminating, Verdict::None), QStringLiteral("Stopping"));
         // Every message is at most two sentences of plain words, and no verdict leaves the pill empty.
         for (Verdict v : {Verdict::Finished, Verdict::TimeLimit, Verdict::MemoryLimit, Verdict::RuntimeError,
                           Verdict::CompileError, Verdict::InternalError, Verdict::Cancelled,
@@ -285,8 +285,8 @@ private slots:
         QCOMPARE(o.output, QStringLiteral("partial"));
         QCOMPARE(statusText(RunState::Done, Verdict::OutputLimit), QStringLiteral("Output limit exceeded"));
         QVERIFY(verdictMessage(o).startsWith(QStringLiteral("Output limit exceeded")));
-        QCOMPARE(statusText(RunState::Compiling, Verdict::None), QStringLiteral("Compiling…"));
-        QCOMPARE(statusText(RunState::Running, Verdict::None), QStringLiteral("Running…"));
+        QCOMPARE(statusText(RunState::Compiling, Verdict::None), QStringLiteral("Compiling"));
+        QCOMPARE(statusText(RunState::Running, Verdict::None), QStringLiteral("Running"));
     }
     void panelShowsCompilingThenRunning() {
         FakeLink link;
@@ -297,11 +297,11 @@ private slots:
         auto* pill = panel.findChild<QLabel*>("statusPill");
         auto* cancel = panel.findChild<QPushButton*>("cancel");
         QTest::mouseClick(panel.findChild<QPushButton*>("run"), Qt::LeftButton);
-        QCOMPARE(pill->text(), QStringLiteral("Compiling…"));
+        QCOMPARE(pill->text(), QStringLiteral("Compiling"));
         QVERIFY(cancel->isVisible());
         QVERIFY(cancel->isEnabled());
         link.reply(QStringLiteral("CUSTOM_COMPILED|%1").arg(idOf(link)));
-        QCOMPARE(pill->text(), QStringLiteral("Running…"));
+        QCOMPARE(pill->text(), QStringLiteral("Running"));
         QVERIFY(cancel->isEnabled());
         link.reply(QStringLiteral("CUSTOM_RESULT|%1|OLE|1|1|-").arg(idOf(link)));
         QCOMPARE(pill->text(), QStringLiteral("Output limit exceeded"));
@@ -461,13 +461,13 @@ private slots:
         QVERIFY(!cancel->isVisible());
         QTest::mouseClick(run, Qt::LeftButton);
         QCOMPARE(c.state(), RunState::Compiling);
-        QCOMPARE(pill->text(), QStringLiteral("Compiling…"));
+        QCOMPARE(pill->text(), QStringLiteral("Compiling"));
         QVERIFY(!run->isEnabled());
         QVERIFY(cancel->isEnabled());
         QVERIFY(panel.editor()->isReadOnly());
         QTest::mouseClick(cancel, Qt::LeftButton);
-        QCOMPARE(pill->text(), QStringLiteral("Stopping…"));
-        QCOMPARE(cancel->text(), QStringLiteral("Stopping…"));
+        QCOMPARE(pill->text(), QStringLiteral("Stopping"));
+        QCOMPARE(cancel->text(), QStringLiteral("Stopping"));
         QVERIFY(!cancel->isEnabled());
         link.reply(QStringLiteral("CUSTOM_RESULT|%1|EXIT:0|1,|9|-").arg(idOf(link)));
     }

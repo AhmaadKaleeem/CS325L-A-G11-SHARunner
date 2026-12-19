@@ -18,9 +18,9 @@ QString signalName(int signal) {
 QString statusText(RunState state, Verdict verdict) {
     switch (state) {
     case RunState::Idle: return QStringLiteral("Ready");
-    case RunState::Compiling: return QStringLiteral("Compiling…");
-    case RunState::Running: return QStringLiteral("Running…");
-    case RunState::Terminating: return QStringLiteral("Stopping…");
+    case RunState::Compiling: return QStringLiteral("Compiling");
+    case RunState::Running: return QStringLiteral("Running");
+    case RunState::Terminating: return QStringLiteral("Stopping");
     case RunState::Unavailable: return QStringLiteral("SHA Runner is not available.");
     case RunState::Done: break;
     }
