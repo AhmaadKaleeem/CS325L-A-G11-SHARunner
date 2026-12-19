@@ -12,7 +12,8 @@ import time
 
 def main():
     tree, cpus = sys.argv[1], sys.argv[2]
-    steps = [("forkcnttest", "forkcnttest: OK", 120)]
+    steps = [("tickstest", "tickstest: OK", 120), ("forkcnttest", "forkcnttest: OK", 120),
+             ("runqtest", "runqtest: OK", 120)]
     if "--usertests" in sys.argv:
         steps.append(("usertests -q", "ALL TESTS PASSED", 900))
     subprocess.run(["make", "-s", "-C", tree, "kernel/kernel", "fs.img"], check=True)

@@ -1,3 +1,41 @@
+# xv6 system calls
+
+This folder holds one patch for each member and one combined patch. All patches apply to MIT
+[xv6-riscv](https://github.com/mit-pdos/xv6-riscv) at commit `fa2ddcb7ca87a77af579380a6eafd5aff163b44f`.
+
+| File | System call | Number | Test program | Owner |
+|---|---|---|---|---|
+| `getcputicks.patch` | `getcputicks()` | 23 | `tickstest` | Ahmad |
+| `getforkcount.patch` | `getforkcount()` | 24 | `forkcnttest` | Haris |
+| `getrunnablecount.patch` | `getrunnablecount()` | 25 | `runqtest` | Sherbaz |
+| `combined.patch` | all three | 23 to 25 | all three | all |
+
+Each single patch applies to a clean tree. The three single patches change the same files, so they do not
+apply one after the other. Use `combined.patch` to get all three calls in one kernel.
+
+```sh
+git clone https://github.com/mit-pdos/xv6-riscv.git
+cd xv6-riscv
+git checkout fa2ddcb7ca87a77af579380a6eafd5aff163b44f
+git apply /path/to/sha-runner/xv6/combined.patch
+python3 /path/to/sha-runner/xv6/run_test.py . 3     # boots QEMU with 3 harts, runs the three tests
+```
+
+`run_test.py` needs `gcc-riscv64-linux-gnu`, `binutils-riscv64-linux-gnu` and `qemu-system-riscv`.
+Evidence: `combined.patch` applied to a clean tree passes all three tests on 1, 2 and 3 harts.
+`getcputicks.patch` alone passes `tickstest` on 2 harts.
+
+## `getcputicks()`
+
+Returns the CPU ticks that the calling process used. A timer interrupt that hits a running process adds 1.
+A sleeping process gets no ticks. The `cpu_ticks` field is in `struct proc`. `allocproc` sets it to 0.
+`usertrap` and `kerneltrap` add 1 when `which_dev == 2`.
+
+`tickstest` spins for 20 ticks and checks that the count rises by at least 10. It then calls `pause(10)` and
+checks that the count rises by at most 1.
+
+---
+
 # xv6: `getforkcount()`
 
 Haris's xv6 system call (G11-XV6, AT-06). It is a patch against MIT

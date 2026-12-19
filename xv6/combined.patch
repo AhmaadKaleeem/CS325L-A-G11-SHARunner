@@ -1,0 +1,510 @@
+diff --git a/Makefile b/Makefile
+index a26f3db..aaf8cd0 100644
+--- a/Makefile
++++ b/Makefile
+@@ -65,6 +65,12 @@ DETFLAGS = -ffile-prefix-map=$(CURDIR)=.
+ 
+ CFLAGS = -Wall -Werror -Wno-unknown-attributes -O -fno-omit-frame-pointer -ggdb -gdwarf-2
+ CFLAGS += $(DETFLAGS)
++ifeq ($(RUNQ_VERIFY),1)
++ifneq ($(CPUS),1)
++$(error RUNQ_VERIFY requires CPUS=1)
++endif
++CFLAGS += -DRUNQ_VERIFY
++endif
+ CFLAGS += -march=rv64gc
+ CFLAGS += -std=gnu99
+ CFLAGS += -MD
+@@ -134,6 +140,8 @@ UPROGS=\
+ 	$U/_cat\
+ 	$U/_echo\
+ 	$U/_forktest\
++	$U/_forkcnttest\
++	$U/_tickstest\
+ 	$U/_grep\
+ 	$U/_init\
+ 	$U/_kill\
+@@ -141,6 +149,7 @@ UPROGS=\
+ 	$U/_ls\
+ 	$U/_mkdir\
+ 	$U/_rm\
++	$U/_runqtest\
+ 	$U/_sh\
+ 	$U/_stressfs\
+ 	$U/_usertests\
+diff --git a/kernel/defs.h b/kernel/defs.h
+index 0ae6896..2f911a7 100644
+--- a/kernel/defs.h
++++ b/kernel/defs.h
+@@ -100,6 +100,7 @@ void            userinit(void);
+ int             kwait(uint64);
+ void            wakeup(void*);
+ void            yield(void);
++int             getrunnablecount(void);
+ int             either_copyout(int user_dst, uint64 dst, void *src, uint64 len);
+ int             either_copyin(void *dst, int user_src, uint64 src, uint64 len);
+ void            procdump(void);
+diff --git a/kernel/proc.c b/kernel/proc.c
+index 31f23a3..802cda2 100644
+--- a/kernel/proc.c
++++ b/kernel/proc.c
+@@ -10,6 +10,38 @@ struct cpu cpus[NCPU];
+ 
+ struct proc proc[NPROC];
+ 
++static volatile int runnable_count = 0;
++
++static void
++set_proc_state(struct proc *p, enum procstate next)
++{
++  if(p->state != RUNNABLE && next == RUNNABLE)
++    __atomic_add_fetch(&runnable_count, 1, __ATOMIC_SEQ_CST);
++  else if(p->state == RUNNABLE && next != RUNNABLE)
++    __atomic_sub_fetch(&runnable_count, 1, __ATOMIC_SEQ_CST);
++  p->state = next;
++}
++
++int
++getrunnablecount(void)
++{
++#ifdef RUNQ_VERIFY
++  // In the single-hart verification build, interrupts are the only way to
++  // switch processes during this snapshot. Keep the scan and count together.
++  push_off();
++  int scanned = 0;
++  for(struct proc *p = proc; p < &proc[NPROC]; p++)
++    if(p->state == RUNNABLE)
++      scanned++;
++  int recorded = __atomic_load_n(&runnable_count, __ATOMIC_SEQ_CST);
++  pop_off();
++  return recorded == scanned ? recorded : -1;
++#else
++  return __atomic_load_n(&runnable_count, __ATOMIC_SEQ_CST);
++#endif
++}
++
++
+ struct proc *initproc;
+ 
+ int nextpid = 1;
+@@ -124,6 +156,8 @@ allocproc(void)
+ found:
+   p->pid = allocpid();
+   p->state = USED;
++  p->nforks = 0;
++  p->cpu_ticks = 0;
+ 
+   // Allocate a trapframe page.
+   if ((p->trapframe = (struct trapframe *)kalloc()) == 0) {
+@@ -225,7 +259,7 @@ userinit(void)
+ 
+   p->cwd = namei("/");
+ 
+-  p->state = RUNNABLE;
++  set_proc_state(p, RUNNABLE);
+ 
+   release(&p->lock);
+ }
+@@ -298,9 +332,12 @@ kfork(void)
+   release(&wait_lock);
+ 
+   acquire(&np->lock);
+-  np->state = RUNNABLE;
++  set_proc_state(np, RUNNABLE);
+   release(&np->lock);
+ 
++  // Counted only now that nothing can fail. Only p writes its own count.
++  p->nforks++;
++
+   return pid;
+ }
+ 
+@@ -448,7 +485,7 @@ scheduler(void)
+         // Switch to chosen process.  It is the process's job
+         // to release its lock and then reacquire it
+         // before jumping back to us.
+-        p->state = RUNNING;
++        set_proc_state(p, RUNNING);
+         c->proc = p;
+         swtch(&c->context, &p->context);
+ 
+@@ -502,7 +539,7 @@ yield(void)
+ {
+   struct proc *p = myproc();
+   acquire(&p->lock);
+-  p->state = RUNNABLE;
++  set_proc_state(p, RUNNABLE);
+   sched();
+   release(&p->lock);
+ }
+@@ -587,7 +624,7 @@ wakeup(void *chan)
+       // If this waiting process has gotten so far as to actually
+       // go to sleep, also set it back to RUNNING.
+       if (p->state == SLEEPING) {
+-        p->state = RUNNABLE;
++        set_proc_state(p, RUNNABLE);
+       }
+     }
+     release(&p->lock);
+@@ -611,7 +648,7 @@ kkill(int pid)
+       p->killed = 1;
+       if (p->state == SLEEPING) {
+         // Wake process from sleep().
+-        p->state = RUNNABLE;
++        set_proc_state(p, RUNNABLE);
+       }
+       release(&p->lock);
+       return 0;
+diff --git a/kernel/proc.h b/kernel/proc.h
+index 5603697..902ad21 100644
+--- a/kernel/proc.h
++++ b/kernel/proc.h
+@@ -101,4 +101,6 @@ struct proc {
+   struct file *ofile[NOFILE];  // Open files
+   struct inode *cwd;           // Current directory
+   char name[16];               // Process name (debugging)
++  int nforks;                  // Successful forks made by this process
++  uint64 cpu_ticks;            // Timer ticks that hit this process while it ran
+ };
+diff --git a/kernel/syscall.c b/kernel/syscall.c
+index 1800f20..c015bf4 100644
+--- a/kernel/syscall.c
++++ b/kernel/syscall.c
+@@ -103,6 +103,9 @@ extern uint64 sys_link(void);
+ extern uint64 sys_mkdir(void);
+ extern uint64 sys_close(void);
+ extern uint64 sys_sync(void);
++extern uint64 sys_getcputicks(void);
++extern uint64 sys_getforkcount(void);
++extern uint64 sys_getrunnablecount(void);
+ 
+ // An array mapping syscall numbers from syscall.h
+ // to the function that handles the system call.
+@@ -130,6 +133,9 @@ static uint64 (*syscalls[])(void) = {
+   [SYS_mkdir]   = sys_mkdir,
+   [SYS_close]   = sys_close,
+   [SYS_sync]    = sys_sync,
++  [SYS_getcputicks] = sys_getcputicks,
++  [SYS_getforkcount] = sys_getforkcount,
++  [SYS_getrunnablecount] = sys_getrunnablecount,
+   // clang-format on
+ };
+ 
+diff --git a/kernel/syscall.h b/kernel/syscall.h
+index 5a4a39f..16ee863 100644
+--- a/kernel/syscall.h
++++ b/kernel/syscall.h
+@@ -21,3 +21,6 @@
+ #define SYS_mkdir  20
+ #define SYS_close  21
+ #define SYS_sync   22
++#define SYS_getcputicks 23
++#define SYS_getforkcount 24
++#define SYS_getrunnablecount 25
+diff --git a/kernel/sysproc.c b/kernel/sysproc.c
+index cd25557..c58d7a0 100644
+--- a/kernel/sysproc.c
++++ b/kernel/sysproc.c
+@@ -110,3 +110,23 @@ sys_uptime(void)
+   release(&tickslock);
+   return xticks;
+ }
++
++// Successful forks made by the calling process.
++uint64
++sys_getforkcount(void)
++{
++  return myproc()->nforks;
++}
++
++uint64
++sys_getrunnablecount(void)
++{
++  return getrunnablecount();
++}
++
++// CPU ticks charged to the caller: timer interrupts that arrived while it ran.
++uint64
++sys_getcputicks(void)
++{
++  return myproc()->cpu_ticks;
++}
+diff --git a/kernel/trap.c b/kernel/trap.c
+index 00e99bc..f71139d 100644
+--- a/kernel/trap.c
++++ b/kernel/trap.c
+@@ -82,8 +82,10 @@ usertrap(void)
+     kexit(-1);
+ 
+   // give up the CPU if this is a timer interrupt.
+-  if (which_dev == 2)
++  if (which_dev == 2) {
++    p->cpu_ticks++;
+     yield();
++  }
+ 
+   prepare_return();
+ 
+@@ -154,8 +156,10 @@ kerneltrap()
+   }
+ 
+   // give up the CPU if this is a timer interrupt.
+-  if (which_dev == 2 && myproc() != 0)
++  if (which_dev == 2 && myproc() != 0) {
++    myproc()->cpu_ticks++;
+     yield();
++  }
+ 
+   // the yield() may have caused some traps to occur,
+   // so restore trap registers for use by kernelvec.S's sepc instruction.
+diff --git a/user/forkcnttest.c b/user/forkcnttest.c
+new file mode 100755
+index 0000000..47c541b
+--- /dev/null
++++ b/user/forkcnttest.c
+@@ -0,0 +1,126 @@
++// getforkcount(): successful forks by the caller, and nothing else.
++#include "kernel/types.h"
++#include "user/user.h"
++
++// More than half of the 128 MB machine: a copy of this process cannot fit.
++#define HOG (80 * 1024 * 1024)
++
++static void
++fail(char *what, int got, int want)
++{
++  printf("forkcnttest: FAIL %s: got %d, want %d\n", what, got, want);
++  exit(1);
++}
++
++static void
++check(char *what, int got, int want)
++{
++  if(got != want)
++    fail(what, got, want);
++}
++
++// fork a child that exits at once; 0 on success.
++static int
++spawn(void)
++{
++  int pid = fork();
++  if(pid == 0)
++    exit(0);
++  return pid < 0 ? -1 : 0;
++}
++
++static void
++reap(int n)
++{
++  int status;
++  while(n-- > 0){
++    check("wait", wait(&status) > 0, 1);
++    check("child status", status, 0);
++  }
++}
++
++// Three successes and one failure of the memory copy must count three.
++static void
++copy_failure(void)
++{
++  int i, before = getforkcount();
++
++  for(i = 0; i < 3; i++)
++    check("fork", spawn(), 0);
++  reap(3);
++  check("after three forks", getforkcount() - before, 3);
++
++  if(sbrk(HOG) == (char *)-1)
++    fail("sbrk", -1, 0);
++  check("fork without memory", spawn(), -1);
++  check("after the failed copy", getforkcount() - before, 3);
++  sbrk(-HOG);
++  printf("forkcnttest: 3 forks and 1 forced failure report %d\n", getforkcount() - before);
++}
++
++// A new process starts at zero, and its forks are its own.
++static void
++own_count(void)
++{
++  int before = getforkcount();
++  int pid = fork();
++
++  if(pid == 0){
++    check("new process", getforkcount(), 0);
++    check("grandchild fork", spawn(), 0);
++    reap(1);
++    check("child count", getforkcount(), 1);
++    exit(0);
++  }
++  check("fork", pid > 0, 1);
++  reap(1);
++  check("child's forks are not ours", getforkcount() - before, 1);
++
++  // The next process takes the slot just freed by one that had forked: it must not inherit.
++  if(fork() == 0){
++    check("reused slot", getforkcount(), 0);
++    exit(0);
++  }
++  reap(1);
++}
++
++// The other failure: no free slot in the process table.
++static void
++table_full(void)
++{
++  int before = getforkcount();
++  int made = 0, fds[2];
++  char c;
++
++  check("pipe", pipe(fds), 0);
++  for(;;){
++    int pid = fork();
++    if(pid < 0)
++      break;
++    if(pid == 0){
++      close(fds[1]);
++      read(fds[0], &c, 1); // hold the slot until the parent is done
++      exit(0);
++    }
++    made++;
++  }
++  check("table filled", made > 0, 1);
++  check("after the table filled", getforkcount() - before, made);
++  close(fds[0]);
++  close(fds[1]);
++  reap(made);
++  check("slots reused", spawn(), 0);
++  reap(1);
++  check("after reuse", getforkcount() - before, made + 1);
++}
++
++int
++main(void)
++{
++  check("fresh process", getforkcount(), 0);
++  copy_failure();
++  own_count();
++  table_full();
++  printf("forkcnttest: OK\n");
++  exit(0);
++}
+diff --git a/user/runqtest.c b/user/runqtest.c
+new file mode 100644
+index 0000000..0fd8dd4
+--- /dev/null
++++ b/user/runqtest.c
+@@ -0,0 +1,51 @@
++// runqtest: verify getrunnablecount() with quiescent and busy children.
++#include "kernel/types.h"
++#include "user/user.h"
++
++int
++main(void)
++{
++  int pids[4];
++  int q0 = getrunnablecount();
++  if(q0 < 0){
++    printf("runqtest: FAIL negative count %d\n", q0);
++    exit(1);
++  }
++
++  for(int i = 0; i < 4; i++){
++    int pid = fork();
++    if(pid < 0){
++      printf("runqtest: FAIL fork\n");
++      exit(1);
++    }
++    if(pid == 0){
++      for(;;){
++      }
++    }
++    pids[i] = pid;
++  }
++
++  pause(2);
++  int busy = getrunnablecount();
++  if(busy < 0 || busy > 4 + q0){
++    printf("runqtest: FAIL busy=%d q0=%d\n", busy, q0);
++    exit(1);
++  }
++
++  for(int i = 0; i < 4; i++){
++    kill(pids[i]);
++    wait(0);
++  }
++
++  int q1 = getrunnablecount();
++  if(q1 != q0){
++    printf("runqtest: FAIL q1=%d q0=%d\n", q1, q0);
++    exit(1);
++  }
++
++#ifdef RUNQ_VERIFY
++  printf("runqtest: process-table scan matched with four busy children\n");
++#endif
++  printf("runqtest: OK\n");
++  exit(0);
++}
+diff --git a/user/tickstest.c b/user/tickstest.c
+new file mode 100644
+index 0000000..056908d
+--- /dev/null
++++ b/user/tickstest.c
+@@ -0,0 +1,31 @@
++// getcputicks(): ticks rise while the caller computes and stay flat while it sleeps.
++#include "kernel/types.h"
++#include "user/user.h"
++
++static void
++fail(char *what, int a, int b)
++{
++  printf("tickstest: FAIL %s: %d, %d\n", what, a, b);
++  exit(1);
++}
++
++int
++main(void)
++{
++  int start = getcputicks();
++  int end = uptime() + 20;
++
++  while (uptime() < end)
++    ; // busy loop: the timer interrupts this process, so its count rises
++  int busy = getcputicks();
++  if (busy - start < 10)
++    fail("busy loop did not add ticks", start, busy);
++
++  pause(10); // asleep: no timer interrupt lands on this process
++  int slept = getcputicks();
++  if (slept - busy > 1)
++    fail("sleep added ticks", busy, slept);
++
++  printf("tickstest: OK (busy +%d, sleep +%d)\n", busy - start, slept - busy);
++  exit(0);
++}
+diff --git a/user/user.h b/user/user.h
+index 29aad59..9011630 100644
+--- a/user/user.h
++++ b/user/user.h
+@@ -25,6 +25,9 @@ char *sys_sbrk(int, int);
+ int pause(int);
+ int uptime(void);
+ int sync(void);
++int getcputicks(void);
++int getforkcount(void);
++int getrunnablecount(void);
+ 
+ // ulib.c
+ int stat(const char *, struct stat *);
+diff --git a/user/usys.pl b/user/usys.pl
+index 4d054e8..4311984 100755
+--- a/user/usys.pl
++++ b/user/usys.pl
+@@ -43,3 +43,6 @@ entry("sbrk");
+ entry("pause");
+ entry("uptime");
+ entry("sync");
++entry("getcputicks");
++entry("getforkcount");
++entry("getrunnablecount");
