@@ -62,6 +62,12 @@ ctest --test-dir build --output-on-failure
 
 Builds without Qt provide the command-line services. Stop any running judge session before running tests that use `/tmp/sharunner`. Use [the integration commands](docs/testing.md) to test only the service boundaries.
 
+## Use the Contest tab
+
+Select a problem and enter a team name. Choose C, C++ or Python. Paste a solution or open a source file, then select **Submit**.
+
+Select **Contest length** to set the number of minutes. Select **Problems**, then **New problem…** to add a problem during a contest. See the [Contest tab guide](docs/contest-panel.md).
+
 ## Repository layout
 
 One folder holds each module. Each folder has its own build file and tests.
