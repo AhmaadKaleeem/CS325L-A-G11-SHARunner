@@ -2,8 +2,10 @@
 
 Run: RUNNER=/path/to/runner python3 custom_events_test.py
 """
+import fcntl
 import os
 import sys
+import time
 import unittest
 from pathlib import Path
 
@@ -93,6 +95,21 @@ class OutputLimit(Base):
         f = self.final(self.custom(src, 'c', tl=10000))
         self.assertEqual(f[2], 'EXIT:0', f)
         self.assertEqual(Path(f[5]).stat().st_size, OUTPUT_LIMIT_BYTES)
+
+
+class SlowReader(Base):
+    """The GUI may read stdout late. A final answer must wait for it and must not be dropped."""
+
+    F_SETPIPE_SZ = 1031
+
+    def test_result_survives_a_gui_that_reads_late(self):
+        # One pipe slot. The CUSTOM_COMPILED frame fills it, so the result cannot be written yet.
+        fcntl.fcntl(self.session.p.stdout.fileno(), self.F_SETPIPE_SZ, 4096)
+        sid = self.custom(HELLO['c'], 'c')
+        time.sleep(2.5)
+        frames = [f for f in self.until(sid, {'CUSTOM_RESULT'}) if f[1] == sid]
+        self.assertEqual(frames[-1][0], 'CUSTOM_RESULT', frames)
+        self.assertEqual(frames[-1][2], 'EXIT:0', frames)
 
 
 if __name__ == '__main__':

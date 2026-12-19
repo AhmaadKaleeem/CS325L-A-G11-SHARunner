@@ -154,6 +154,24 @@ void emit_event(const string& frame) {
     if (poll(&out, 1, 0) == 1 && (out.revents & POLLOUT)) try_send(STDOUT_FILENO, frame);
 }
 
+// A final answer must not be dropped. Wait for a slow GUI to read stdout, but not for ever.
+// A GUI that reads nothing for this long is broken. The caller then stops the Runner.
+constexpr int kTerminalWaitMs = 5000;
+
+bool emit_terminal(const string& frame) {
+    const long limit = frame_limit(STDOUT_FILENO);
+    if (limit <= 0 || frame.size() >= static_cast<size_t>(limit)) return false;
+    pollfd out{STDOUT_FILENO, POLLOUT, 0};
+    int ready;
+    do ready = poll(&out, 1, kTerminalWaitMs);
+    while (ready < 0 && errno == EINTR);
+    if (ready != 1 || !(out.revents & POLLOUT)) return false;
+    ssize_t count;
+    do count = write(STDOUT_FILENO, frame.data(), frame.size());
+    while (count < 0 && errno == EINTR);
+    return count == static_cast<ssize_t>(frame.size());
+}
+
 vector<string> fields(const string& frame) {
     vector<string> result;
     size_t start = 0;
@@ -372,9 +390,7 @@ private:
                  int tl_ms, int ml_kb, JobPool::Lane& lane, bool custom = false) {
         // A custom run answers on stdout. A judged run answers the Checker.
         const auto deliver = [this, custom](const string& frame) {
-            if (!custom) return replies_.push(frame);
-            emit_event(frame);
-            return true;
+            return custom ? emit_terminal(frame) : replies_.push(frame);
         };
         const string key = message[1] + "|" + message[2];
         const string name = "output-" + to_string(ordinal);
@@ -420,13 +436,15 @@ private:
             if (!result.group_clean) return false;
             if (result.cancelled) {
                 retire(id, true);
-                if (cleanup_reported_.insert(id) && !terminal_cleanup.empty()) emit_event(terminal_cleanup);
+                if (cleanup_reported_.insert(id) && !terminal_cleanup.empty() && !emit_terminal(terminal_cleanup))
+                    return false;
                 return true;
             }
             if (cancelled_.count(id)) {
                 retire(id, true);  // removes the output file with the workspace
-                if (cleanup_reported_.insert(id))
-                    emit_event("CLEANUP|" + key + "|CLEANED|" + to_string(result.reaped) + "|0\n");
+                if (cleanup_reported_.insert(id) &&
+                    !emit_terminal("CLEANUP|" + key + "|CLEANED|" + to_string(result.reaped) + "|0\n"))
+                    return false;
                 return true;
             }
             const string tail = "|" + result.exit + "|" + to_string(result.cpu_ms) + "|" +
