@@ -19,6 +19,7 @@ struct ContestChartData {
 
 ContestChartData collectContestChartData(const QList<SubmissionEntry>& submissions,
                                          const QList<StandingsRow>& standings);
+QString contestVerdictKey();
 
 class ContestCharts : public QWidget {
 public:
