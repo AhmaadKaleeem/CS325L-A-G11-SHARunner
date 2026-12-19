@@ -41,6 +41,7 @@ private:
     };
 
     void showProblem(int pick);  // the test to select, or -1 to keep the selection
+    void showStatement();
     int firstFailure() const;
     void showTest();
     const Problem *current() const;
@@ -53,7 +54,7 @@ private:
     QHash<QString, QString> latest;  // problem -> id of its newest submission
 
     QListWidget *list;
-    QPlainTextEdit *statement, *input, *expected, *actual;
+    QPlainTextEdit *statement, *solution, *input, *expected, *actual;
     QLabel *error, *status, *detail;
     QTableWidget *table;
 };

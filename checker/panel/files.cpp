@@ -76,6 +76,20 @@ Window readWindow(const QString &path, quint32 first, int count) {
     return out;
 }
 
+QString problemLabel(QString key) {
+    bool wordStart = true;
+    for (auto &character : key) {
+        if (character == QLatin1Char('-') || character == QLatin1Char('_')) {
+            character = QLatin1Char(' ');
+            wordStart = true;
+            continue;
+        }
+        if (wordStart) character = character.toUpper();
+        wordStart = false;
+    }
+    return key;
+}
+
 QList<Problem> loadProblems(const QString &dir) {
     QList<Problem> problems;
     const QDir root(dir);

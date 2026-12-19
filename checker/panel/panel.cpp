@@ -1,4 +1,5 @@
 #include "panel.hpp"
+#include "problem_text.hpp"
 
 #include <QDir>
 #include <QFontDatabase>
@@ -7,8 +8,10 @@
 #include <QLabel>
 #include <QListWidget>
 #include <QPlainTextEdit>
+#include <QSet>
 #include <QSignalBlocker>
 #include <QSplitter>
+#include <QTabWidget>
 #include <QTableWidget>
 #include <QTextBlock>
 #include <QVBoxLayout>
@@ -87,15 +90,18 @@ void clear(QPlainTextEdit *edit, const QString &why) {
 }  // namespace
 
 ProblemsPanel::ProblemsPanel(const QString &problemsDir, QWidget *parent)
-    : QWidget(parent), dir(problemsDir), problems(loadProblems(problemsDir)) {
+    : QWidget(parent), dir(problemsDir) {
     list = new QListWidget;
     list->setObjectName(QStringLiteral("problems"));
     list->setMaximumWidth(180);
-    for (const Problem &p : problems) list->addItem(p.key);
 
     statement = box("statement");
     statement->setLineWrapMode(QPlainTextEdit::WidgetWidth);
-    statement->setMaximumHeight(120);
+    solution = box("solution");
+    solution->setLineWrapMode(QPlainTextEdit::WidgetWidth);
+    auto *reading = new QTabWidget;
+    reading->addTab(statement, tr("Statement"));
+    reading->addTab(solution, tr("Solution"));
 
     error = new QLabel;
     error->setObjectName(QStringLiteral("error"));
@@ -127,36 +133,49 @@ ProblemsPanel::ProblemsPanel(const QString &problemsDir, QWidget *parent)
     actual = box("actual");
     auto *texts = new QSplitter;
     texts->addWidget(titled(tr("&Input"), input));
-    texts->addWidget(titled(tr("&Expected output"), expected));
-    texts->addWidget(titled(tr("&Actual output"), actual));
+    texts->addWidget(titled(tr("&Expected Output"), expected));
+    texts->addWidget(titled(tr("&Actual Output"), actual));
 
     auto *lower = new QSplitter(Qt::Vertical);
+    lower->setChildrenCollapsible(false);
     lower->addWidget(table);
     lower->addWidget(texts);
-    lower->setStretchFactor(1, 2);
+    lower->setSizes({110, 160});
 
+    auto *body = new QSplitter(Qt::Vertical);
+    body->setChildrenCollapsible(false);
+    body->setHandleWidth(7);
+    body->addWidget(reading);
+    body->addWidget(lower);
+    body->setSizes({320, 260});
     auto *right = new QVBoxLayout;
-    right->addWidget(titled(tr("&Statement"), statement));
     right->addWidget(error);
     right->addWidget(status);
-    right->addWidget(lower, 1);
+    right->addWidget(body, 1);
     right->addWidget(detail);
     auto *all = new QHBoxLayout(this);
     all->addWidget(titled(tr("&Problems"), list));
     all->addLayout(right, 1);
     all->itemAt(0)->widget()->setMaximumWidth(180);
 
-    connect(list, &QListWidget::currentRowChanged, this, [this] { showProblem(firstFailure()); });
+    connect(list, &QListWidget::currentRowChanged, this, [this] {
+        showStatement();
+        showProblem(firstFailure());
+    });
     connect(table, &QTableWidget::itemSelectionChanged, this, [this] { showTest(); });
-    list->setCurrentRow(problems.isEmpty() ? -1 : 0);
+    appendProblems(loadProblems(dir));
     if (problems.isEmpty()) showProblem(-1);
 }
 
 void ProblemsPanel::appendProblems(const QList<Problem>& inventory) {
+    QSet<QString> known;
+    for (const auto &problem : problems) known.insert(problem.key);
     for (const auto& problem : inventory) {
-        if (!list->findItems(problem.key, Qt::MatchExactly | Qt::MatchCaseSensitive).isEmpty()) continue;
+        if (known.contains(problem.key)) continue;
+        known.insert(problem.key);
         problems.append(problem);
-        list->addItem(problem.key);
+        auto *item = new QListWidgetItem(problemLabel(problem.key), list);
+        item->setToolTip(problem.key);
     }
     if (list->currentRow() < 0 && !problems.isEmpty()) list->setCurrentRow(0);
 }
@@ -183,7 +202,6 @@ int ProblemsPanel::firstFailure() const {
 void ProblemsPanel::showProblem(int pick) {
     const Problem *p = current();
     const Submission *s = shown();
-    statement->setPlainText(p ? p->statement : QString());
 
     const int tests = p ? p->tests : 0;
     int running = -1;  // the first test without a result, while the verdict is open
@@ -215,11 +233,19 @@ void ProblemsPanel::showProblem(int pick) {
 
     if (!s) status->setText(tr("No submission yet"));
     else if (s->cancelled) status->setText(tr("Cancelled"));
-    else if (s->verdict < 0) status->setText(tr("Judging..."));
+    else if (s->verdict < 0) status->setText(tr("Judging"));
     else if (s->verdict == IPC_CE) status->setText(verdictName(IPC_CE));
-    else status->setText(tr("%1: %2 of %3 tests passed").arg(verdictName(s->verdict))
+    else status->setText(tr("%1 (%2 of %3 tests passed)").arg(verdictName(s->verdict))
                              .arg(s->passed).arg(s->tests.size()));
     showTest();
+}
+
+void ProblemsPanel::showStatement() {
+    const Problem *p = current();
+    showProblemText(*statement, p ? p->statement : QString());
+    const QString path = p ? QDir(dir).filePath(p->key + QStringLiteral("/solution.txt")) : QString();
+    const Window notes = path.isEmpty() ? Window{} : readWindow(path, 1, 500);
+    showProblemText(*solution, notes.available ? notes.lines.join(u'\n') : tr("No solution guide available."));
 }
 
 void ProblemsPanel::showTest() {
@@ -248,13 +274,13 @@ void ProblemsPanel::showTest() {
     // where the two marked lines part, so that the reader need not hunt for it
     const Window want = readWindow(base + QStringLiteral(".out"), line, 1);
     const int at = int(line - first);
-    QString where = tr("First differing line: %1").arg(line);
+    QString where = tr("First difference at line %1").arg(line);
     if (!want.lines.isEmpty() && at < t->actual.lines.size()) {
         const QString &a = want.lines[0], &b = t->actual.lines[at];
         int column = 0;
         while (column < a.size() && column < b.size() && a[column] == b[column]) ++column;
         if (column == a.size() && column == b.size())
-            where += tr(" (looks the same: the line ending differs, or the difference is past the text shown)");
+            where += tr(" (check the line ending or the rest of the line)");
         else
             where += tr(", column %1").arg(column + 1);
     }

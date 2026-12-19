@@ -49,7 +49,8 @@ private slots:
     void initTestCase() {
         const QDir dir(problems.path());
         QVERIFY(dir.mkpath("sum") && dir.mkpath("other"));
-        write(dir.filePath("sum/statement.txt"), "Add <b>two</b> numbers.\n");
+        write(dir.filePath("sum/statement.txt"), "**Add** <b>two</b> numbers.\n");
+        write(dir.filePath("sum/solution.txt"), "Read the numbers and print their sum.\n");
         write(dir.filePath("sum/samples"), "2\n");
         for (int i = 1; i <= 3; ++i) {
             write(dir.filePath(QStringLiteral("sum/%1.in").arg(i)), "input " + QByteArray::number(i) + "\n");
@@ -74,8 +75,12 @@ private slots:
     void cleanup() { delete panel; }
 
     void beforeASubmission() {
+        QCOMPARE(panel->findChild<QListWidget *>("problems")->currentItem()->text(), "Sum");
         QCOMPARE(text("status"), "No submission yet");
         QCOMPARE(text("statement"), "Add <b>two</b> numbers.");  // literal, not markup
+        auto *statement = panel->findChild<QPlainTextEdit *>("statement");
+        QVERIFY(statement->document()->find("Add").charFormat().fontWeight() == QFont::Bold);
+        QCOMPARE(text("solution"), "Read the numbers and print their sum.");
         QCOMPARE(result(0), "Not submitted");
         QVERIFY(text("expected").contains("three"));
         select(2);
@@ -92,10 +97,10 @@ private slots:
         QVERIFY(QFile::remove(output(1)));  // RELEASE may delete it at once
         feed(event("VERDICT", "WA|0/3"));
 
-        QCOMPARE(text("status"), "Wrong answer: 0 of 3 tests passed");
+        QCOMPARE(text("status"), "Wrong answer (0 of 3 tests passed)");
         QCOMPARE(result(0), "Wrong answer");
         QCOMPARE(result(1), "Not run");
-        QCOMPARE(text("detail"), "First differing line: 2, column 1");
+        QCOMPARE(text("detail"), "First difference at line 2, column 1");
         QVERIFY(text("expected").contains(">    2  two"));
         QVERIFY(text("actual").contains(">    2  <i>2</i>"));
     }
@@ -140,7 +145,7 @@ private slots:
         feed(event("TEST", "1|IE|0|-"));
         feed(event("VERDICT", "IE|0/3"));
         panel->serviceError("Runner stopped");
-        QCOMPARE(text("status"), "Internal error: 0 of 3 tests passed");
+        QCOMPARE(text("status"), "Internal error (0 of 3 tests passed)");
         QCOMPARE(text("error"), "Error: Runner stopped");
         QVERIFY(!panel->findChild<QLabel *>("error")->isHidden());
     }
@@ -194,7 +199,7 @@ private slots:
         feed(event("EVAL", "sum|3"));
         feed(event("TEST", "1|WA|1|" + output(1)));
         QVERIFY(text("actual").endsWith("x2"));
-        QCOMPARE(text("detail"), "First differing line: 1, column 601");
+        QCOMPARE(text("detail"), "First difference at line 1, column 601");
         write(problems.path() + "/sum/1.out", "one\ntwo\nthree\n");
     }
 

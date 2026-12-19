@@ -140,6 +140,7 @@ def problem(directory, key, cases, mode=None, samples=None):
     if samples is not None:
         (directory / key / "samples").write_text(samples)
         (directory / key / "statement.txt").write_text("Add the two numbers.\n")
+        (directory / key / "solution.txt").write_text("Read both numbers and add them.\n")
 
 
 def judge(c, sid, key, outputs, exit_kind="EXIT:0"):
@@ -161,6 +162,7 @@ def scenarios(problems):
     check("ready", c.gui.next(), f"READY|{SESSION}")
     published = ROOT / "tests" / "two" / "1.out"
     check("published copy is read-only", published.stat().st_mode & 0o777, 0o400)
+    check("solution guide stays outside the tests", published.with_name("solution.txt").exists(), False)
 
     key = "created-during-contest"
     draft = ".draft-problem"
