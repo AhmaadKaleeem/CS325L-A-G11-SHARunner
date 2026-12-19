@@ -249,6 +249,13 @@ void ShellTest::durationPopup() {
     QCOMPARE(sup.sent[0].frame, QStringLiteral("DURATION|%1|60000").arg(sup.sessionToken()));
     emit sup.serviceLine(ServiceRole::Contest, QByteArrayLiteral("CONTEST_TIME|120000|60000"));
     QCOMPARE(panel.timerLabel()->text(), QStringLiteral("00:00"));
+    QVERIFY(panel.statusLabel()->text().isEmpty());
+    emit sup.serviceLine(ServiceRole::Contest, QByteArrayLiteral("CONTEST_TIME|120000|1860000"));
+    QCOMPARE(panel.timerLabel()->text(), QStringLiteral("29:00"));
+    QVERIFY(panel.statusLabel()->text().isEmpty());
+
+    emit sup.serviceDown(ServiceRole::Checker, QStringLiteral("test shutdown"));
+    QVERIFY(panel.statusLabel()->text().contains(QStringLiteral("Checker down")));
 }
 
 void ShellTest::submitStartsEmpty() {

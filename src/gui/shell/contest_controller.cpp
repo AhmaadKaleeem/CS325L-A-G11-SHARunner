@@ -36,7 +36,6 @@ ContestController::ContestController(SupervisorLink& supervisor, QString problem
     connect(&supervisor_, &SupervisorLink::allReady, this, [this]() {
         ready_ = true;
         emit readyChanged(true);
-        emit statusMessage(QStringLiteral("Contest active"));
     });
     connect(&supervisor_, &SupervisorLink::serviceLine, this, &ContestController::onServiceLine);
     connect(&supervisor_, &SupervisorLink::serviceDown, this, &ContestController::onServiceDown);
