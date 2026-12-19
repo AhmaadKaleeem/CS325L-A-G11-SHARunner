@@ -22,3 +22,5 @@ struct Problem {
 
 // The problem folders under `dir`, in name order. Layout as the Checker accepts it.
 QList<Problem> loadProblems(const QString &dir);
+
+QString problemLabel(QString key);

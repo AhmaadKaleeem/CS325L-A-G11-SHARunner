@@ -56,3 +56,4 @@ Write the statement, sample count and test pairs to a dot-prefixed folder under 
 Rename the complete folder to its final problem key. Reject duplicate keys.
 Checker publishes an unseen key when it resolves the submission manifest after compilation.
 Keep previously published tests fixed for the session.
+Use an optional `solution.txt` for the GUI solution guide. Checker publishes only test input and output files.

@@ -14,7 +14,7 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 
-add_library(problems_panel STATIC panel.cpp files.cpp)
+add_library(problems_panel STATIC panel.cpp files.cpp problem_text.cpp)
 target_include_directories(problems_panel PUBLIC .)
 target_link_libraries(problems_panel PUBLIC Qt6::Widgets PRIVATE sharunner_ipc)
 

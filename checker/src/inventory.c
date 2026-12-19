@@ -101,7 +101,8 @@ static int publish_one(const char *dir, const char *key, engine_problem *p) {
     while ((d = readdir(files))) {
         size_t n = strlen(d->d_name);
         if (d->d_name[0] == '.' || strcmp(d->d_name, "mode") == 0 ||
-            strcmp(d->d_name, "samples") == 0 || strcmp(d->d_name, "statement.txt") == 0)
+            strcmp(d->d_name, "samples") == 0 || strcmp(d->d_name, "statement.txt") == 0 ||
+            strcmp(d->d_name, "solution.txt") == 0)
             continue;
         files_seen++;
         if (n > 3 && strcmp(d->d_name + n - 3, ".in") == 0) inputs++;

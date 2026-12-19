@@ -20,7 +20,7 @@ Requirement IDs identify academic coverage. See the linked test or experiment fo
 | G11-H-M4 | §3 p. 2. Dispatcher, detached comparator, wait for active_cmp == 0 | Haris | [Integration](../integration-contracts.md), CT-14 |
 | G11-H-M5 | §3 p. 2. pending_tests semaphore and results/verdict mutex | Haris | [Scope](module-scope.md), CT-03, CT-14 |
 | G11-H-M6 | §3 p. 2. FIFO vs LRU, cache slots and hit/miss metrics | Haris | EXP-02, DEC-09 |
-| G11-H-M7 | §3 p. 2. Problems and Tests panel, expected/actual and diff | Haris with Sherbaz | AT-04, AT-05, DEC-16. `service` judges a problem published after Checker starts. |
+| G11-H-M7 | §3 p. 2. Problems and Tests panel, expected/actual and diff | Haris with Sherbaz | AT-04, AT-05, DEC-16. `service` judges a problem published after Checker starts. `panel` reads the optional solution guide. |
 | G11-S-M1 | §3 p. 2. One sha-score per contest, waitpid and restart | Sherbaz | [Architecture](../architecture.md), `contest/src/score.c`, `contest/src/sha_score.c`, `score`, `score_cli`, CT-12 |
 | G11-S-M2 | §3 p. 2. Scorer request/reply pipes and Contest FIFO directions | Sherbaz | [Protocol](../ipc-protocol.md), `contest/src/service.c`, `contest_service`, CT-03, CT-12 |
 | G11-S-M3 | §3 p. 2. SIGALRM setitimer 1 s, SIGINT and deadline | Sherbaz | [States](../state-machines.md), `contest/src/service.c`, `contest_service`, CT-10, CT-15, AT-08 |

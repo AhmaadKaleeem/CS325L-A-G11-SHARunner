@@ -27,6 +27,7 @@ Runner control on stdin and stdout (only when stdin is a pipe): `CANCEL|id|reque
 - Pass artifacts by the allowed paths in [integration](integration-contracts.md). Keep source, test bytes and program output off FIFO messages. A partial record is invalid when its session ends.
 - Use 1 to 64 letters, digits, dots, underscores or hyphens for a team name. Start a problem key without a dot.
 - Put the selected problem key in the submission manifest. Checker loads new problem folders when it first resolves their keys.
+- Keep optional solution guides in `solution.txt`. Checker leaves these files in the problem directory.
 
 ## GUI and QProcess control
 
