@@ -1,3 +1,6 @@
 # Patches must keep LF endings or git apply fails.
 *.patch text eol=lf
 *.py text eol=lf
+
+# The xv6 sources stay LF on every machine.
+* text eol=lf
