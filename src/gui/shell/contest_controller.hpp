@@ -67,7 +67,7 @@ signals:
     void readyChanged(bool ready);
     void standingsChanged();
     void problemsChanged();
-    void submissionsChanged();
+    void submissionsChanged(int row = -1);
     void timerChanged(qulonglong elapsedMs, qulonglong durationMs);
     void statusMessage(const QString& message);
 
@@ -77,7 +77,7 @@ private:
     void handleContestLine(const QString& text);
     void handleCheckerLine(const QByteArray& line);
     void handleRunnerLine(const QString& text);
-    SubmissionEntry* findSubmission(const QString& id);
+    int submissionRow(const QString& id) const;
 
     SupervisorLink& supervisor_;
     CheckerSink checkerSink_;

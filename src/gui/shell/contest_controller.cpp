@@ -114,11 +114,11 @@ void ContestController::cancelSubmission(const QString& id) {
     supervisor_.sendTo(ServiceRole::Contest, QStringLiteral("CANCEL|%1|%2").arg(id, req));
 }
 
-SubmissionEntry* ContestController::findSubmission(const QString& id) {
-    for (auto& s : submissions_) {
-        if (s.id == id) return &s;
+int ContestController::submissionRow(const QString& id) const {
+    for (int row = 0; row < submissions_.size(); ++row) {
+        if (submissions_[row].id == id) return row;
     }
-    return nullptr;
+    return -1;
 }
 
 void ContestController::onServiceLine(ServiceRole role, const QByteArray& line) {
@@ -146,11 +146,11 @@ void ContestController::handleCheckerLine(const QByteArray& line) {
         if (ipc_parse(IPC_CHECKER_TO_GUI, line.constData(), line.size(), &event) != IPC_OK || event.total == 0)
             return;
         const QString id = QString::fromLatin1(event.id);
-        auto* entry = findSubmission(id);
-        if (!entry) earlyEvaluations_.insert(id);
-        else if (entry->state == QLatin1String("Queued")) {
-            entry->state = QStringLiteral("Running");
-            emit submissionsChanged();
+        const int row = submissionRow(id);
+        if (row < 0) earlyEvaluations_.insert(id);
+        else if (submissions_[row].state == QLatin1String("Queued")) {
+            submissions_[row].state = QStringLiteral("Running");
+            emit submissionsChanged(row);
         }
         return;
     }
@@ -166,17 +166,18 @@ void ContestController::handleRunnerLine(const QString& text) {
     if (!text.startsWith(QLatin1String("CLEANUP|"))) return;
     const QStringList parts = text.split(QLatin1Char('|'));
     if (parts.size() < 6) return;
-    SubmissionEntry* s = findSubmission(parts[1]);
-    if (!s) return;
+    const int row = submissionRow(parts[1]);
+    if (row < 0) return;
+    auto& submission = submissions_[row];
     const QString& phase = parts[3];
     if (phase == QLatin1String("TERMINATING")) {
-        s->cleanup = QStringLiteral("Terminating");
+        submission.cleanup = QStringLiteral("Terminating");
     } else if (phase == QLatin1String("CLEANED")) {
-        s->cleanup = QStringLiteral("Cleaned (%1 reaped)").arg(parts[4]);
+        submission.cleanup = QStringLiteral("Cleaned (%1 reaped)").arg(parts[4]);
     } else if (phase == QLatin1String("FAILED")) {
-        s->cleanup = QStringLiteral("Cleanup failed (%1 left)").arg(parts[5]);
+        submission.cleanup = QStringLiteral("Cleanup failed (%1 left)").arg(parts[5]);
     }
-    emit submissionsChanged();
+    emit submissionsChanged(row);
 }
 
 void ContestController::handleContestLine(const QString& text) {
@@ -185,15 +186,16 @@ void ContestController::handleContestLine(const QString& text) {
     const QString& op = parts[0];
 
     if (op == QLatin1String("SUB_STATUS") && parts.size() >= 8) {
-        SubmissionEntry* existing = findSubmission(parts[1]);
+        const int row = submissionRow(parts[1]);
         const bool started = earlyEvaluations_.remove(parts[1]) ||
-                             (existing && existing->state == QLatin1String("Running"));
+                             (row >= 0 && submissions_[row].state == QLatin1String("Running"));
         const QString state = started && parts[5] == QLatin1String("Queued")
             ? QStringLiteral("Running") : parts[5];
-        if (existing) {
-            existing->state = state;
-            existing->verdict = parts[6];
-            existing->ratio = parts[7];
+        if (row >= 0) {
+            auto& existing = submissions_[row];
+            existing.state = state;
+            existing.verdict = parts[6];
+            existing.ratio = parts[7];
         } else {
             SubmissionEntry entry;
             entry.id = parts[1];
@@ -205,7 +207,7 @@ void ContestController::handleContestLine(const QString& text) {
             entry.ratio = parts[7];
             submissions_.prepend(std::move(entry));
         }
-        emit submissionsChanged();
+        emit submissionsChanged(row >= 0 ? row : 0);
         return;
     }
 
@@ -216,9 +218,10 @@ void ContestController::handleContestLine(const QString& text) {
         if (ack == QLatin1String("ACCEPTED")) {
             supervisor_.sendTo(ServiceRole::Checker, QStringLiteral("CANCEL|%1|%2").arg(id, req));
             supervisor_.sendTo(ServiceRole::Runner, QStringLiteral("CANCEL|%1|%2").arg(id, req));
-            if (auto* s = findSubmission(id)) {
-                s->cleanup = QStringLiteral("Terminating");
-                emit submissionsChanged();
+            const int row = submissionRow(id);
+            if (row >= 0) {
+                submissions_[row].cleanup = QStringLiteral("Terminating");
+                emit submissionsChanged(row);
             }
         } else if (ack == QLatin1String("TOO_LATE")) {
             emit statusMessage(QStringLiteral("Cancel %1: too late").arg(id.left(8)));

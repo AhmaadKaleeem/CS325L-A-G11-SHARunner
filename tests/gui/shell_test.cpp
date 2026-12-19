@@ -65,6 +65,7 @@ private slots:
     void problemStore();
     void durationPopup();
     void submitStartsEmpty();
+    void updatesOnlyTheChangedSubmission();
     void contestPalette();
     void cancelRelaysToCheckerAndRunner();
     void checkerFeedLineBeforeRelease();
@@ -280,6 +281,36 @@ void ShellTest::submitStartsEmpty() {
     QVERIFY(!panel.submitButton()->isEnabled());
     emit sup.serviceLine(ServiceRole::Contest, QByteArrayLiteral("CONTEST_TIME|3600000|3900000"));
     QVERIFY(panel.submitButton()->isEnabled());
+    panel.submitButton()->click();
+    QCOMPARE(sup.sent.size(), 1);
+    QVERIFY(panel.findChild<QPushButton*>("contestSubmissions")->isChecked());
+}
+
+void ShellTest::updatesOnlyTheChangedSubmission() {
+    QTemporaryDir tmp;
+    FakeSupervisorLink sup(tmp.path());
+    ContestController controller(sup);
+    ContestPanel panel(controller);
+    auto* history = panel.historyTable();
+    const auto update = [&](int number, const QString& state, const QString& verdict) {
+        const QString id = QString::number(number, 16).rightJustified(32, QLatin1Char('0'));
+        emit sup.serviceLine(ServiceRole::Contest,
+            QStringLiteral("SUB_STATUS|%1|team|sum-01|cpp|%2|%3|1/1").arg(id, state, verdict).toUtf8());
+    };
+    for (int i = 0; i < 250; ++i) update(i, QStringLiteral("Queued"), QStringLiteral("-"));
+    QCOMPARE(history->rowCount(), 250);
+    history->selectRow(12);
+    const QVariant selected = history->item(12, 0)->data(Qt::UserRole);
+    const QTableWidgetItem* untouched = history->item(12, 1);
+    QSignalSpy changed(history->model(), &QAbstractItemModel::dataChanged);
+    update(0, QStringLiteral("Judged"), QStringLiteral("AC"));
+    QCOMPARE(history->item(249, 5)->text(), QStringLiteral("AC (1/1)"));
+    QVERIFY(changed.count() > 0);
+    QVERIFY2(changed.count() <= 7, qPrintable(QString::number(changed.count())));
+    QCOMPARE(history->item(12, 1), untouched);
+    update(250, QStringLiteral("Queued"), QStringLiteral("-"));
+    QCOMPARE(history->currentRow(), 13);
+    QCOMPARE(history->item(13, 0)->data(Qt::UserRole), selected);
 }
 
 void ShellTest::contestPalette() {
