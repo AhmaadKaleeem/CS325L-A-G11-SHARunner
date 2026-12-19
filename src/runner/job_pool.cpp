@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <cstdlib>
 #include <system_error>
 #include <utility>
 
@@ -46,7 +47,13 @@ bool JobPool::start() {
     try {
         for (auto& lane : lanes_) {
             Lane* worker = &lane;
-            lane.worker_ = thread([this, worker] { work(*worker); });
+            lane.worker_ = thread([this, worker] {
+                // Create this thread's heap now. A low address-space limit set later cannot then
+                // leave the thread without memory, which would stop the whole Runner.
+                void* volatile heap = malloc(1);
+                free(heap);
+                work(*worker);
+            });
         }
     } catch (const system_error&) {
         stop();
