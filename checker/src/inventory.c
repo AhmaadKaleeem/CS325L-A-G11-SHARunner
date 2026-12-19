@@ -1,6 +1,7 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -11,6 +12,8 @@
 #define PATH_LEN 4096
 
 struct inventory {
+    pthread_mutex_t lock;
+    char dir[PATH_LEN];
     size_t count;
     engine_problem *problems;
 };
@@ -129,7 +132,12 @@ inventory *inventory_publish(const char *dir) {
     inventory *inv = calloc(1, sizeof *inv);
     struct dirent *d;
     DIR *problems = opendir(dir);
+    if (inv && (strlen(dir) >= sizeof inv->dir || pthread_mutex_init(&inv->lock, 0) != 0)) {
+        free(inv);
+        inv = NULL;
+    }
     if (!inv || !problems || (mkdir(SHARUNNER_ROOT "/tests", 0700) != 0 && errno != EEXIST)) goto fail;
+    strcpy(inv->dir, dir);
     while ((d = readdir(problems))) {
         engine_problem *grown;
         if (d->d_name[0] == '.') continue;
@@ -147,13 +155,16 @@ inventory *inventory_publish(const char *dir) {
 fail:
     fprintf(stderr, "checker: cannot publish problems from %s\n", dir);
     if (problems) closedir(problems);
-    if (inv) free(inv->problems);
+    if (inv) {
+        pthread_mutex_destroy(&inv->lock);
+        free(inv->problems);
+    }
     free(inv);
     return 0;
 }
 
 int inventory_lookup(void *ctx, const char *id, engine_problem *out) {
-    const inventory *inv = ctx;
+    inventory *inv = ctx;
     char path[PATH_LEN], key[ENGINE_KEY_LEN + 3];
     ssize_t n;
     size_t i;
@@ -161,10 +172,26 @@ int inventory_lookup(void *ctx, const char *id, engine_problem *out) {
     n = read_text(path, key, sizeof key);
     if (n < 1 || key[n - 1] != '\n') return -1;
     key[n - 1] = '\0';
+    /* A problem added after startup is published on first use. Tests already published never change. */
+    pthread_mutex_lock(&inv->lock);
     for (i = 0; i < inv->count; i++)
         if (strcmp(inv->problems[i].key, key) == 0) {
             *out = inv->problems[i];
+            pthread_mutex_unlock(&inv->lock);
             return 0;
         }
+    if (key_ok(key)) {
+        engine_problem added;
+        engine_problem *grown;
+        if (publish_one(inv->dir, key, &added) == 0 &&
+            (grown = realloc(inv->problems, (inv->count + 1) * sizeof *grown))) {
+            inv->problems = grown;
+            grown[inv->count++] = added;
+            *out = added;
+            pthread_mutex_unlock(&inv->lock);
+            return 0;
+        }
+    }
+    pthread_mutex_unlock(&inv->lock);
     return -1;
 }

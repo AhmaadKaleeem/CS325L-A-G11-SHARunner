@@ -162,6 +162,14 @@ def scenarios(problems):
     published = ROOT / "tests" / "two" / "1.out"
     check("published copy is read-only", published.stat().st_mode & 0o777, 0o400)
 
+    key = "created-during-contest"
+    draft = ".draft-problem"
+    problem(problems, draft, [(b"7\n", b"49\n")], samples="1\n")
+    check("unpublished draft", (ROOT / "tests" / key).exists(), False)
+    (problems / draft).rename(problems / key)
+    new_id = "d1" * 16
+    check("judge a new problem", judge(c, new_id, key, [b"49\n"]), verdict(new_id, "AC", "1/1"))
+
     # contract cases, stimuli and expected lines straight from the shared fixtures
     cases = {case["id"]: case for case in json.loads(CASES.read_text())["cases"]}
     sid = "a" * 32
