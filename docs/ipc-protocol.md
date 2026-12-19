@@ -26,6 +26,7 @@ Runner control on stdin and stdout (only when stdin is a pipe): `CANCEL|id|reque
 - Proposed path alphabet: `A–Z a–z 0–9 . _ - /`, under `/tmp/sharunner/`, with no empty, `.` or `..` segment. `src_path` sits in `stage/<id>/`, `bin_path`, `out_path` and diagnostics in `run/<id>/`, and judged `in_path` in `tests/`. Custom-run source and input roots are not yet fixed.
 - Pass artifacts by the allowed paths in [integration](integration-contracts.md). Keep source, test bytes and program output off FIFO messages. A partial record is invalid when its session ends.
 - Use 1 to 64 letters, digits, dots, underscores or hyphens for a team name. Start a problem key without a dot.
+- Put the selected problem key in the submission manifest. Checker loads new problem folders when it first resolves their keys.
 
 ## GUI and QProcess control
 

@@ -49,3 +49,10 @@ The harness controls progression using events and a fake clock for deterministic
 Send `DURATION|session|ms` to Contest. Use a positive length in milliseconds.
 Contest sends `CONTEST_TIME` with the elapsed time and new length as soon as it accepts the update.
 Admission resumes if the new length exceeds elapsed time. Keep existing submission times and standings.
+
+## Add problems during a contest
+
+Write the statement, sample count and test pairs to a dot-prefixed folder under the problems directory.
+Rename the complete folder to its final problem key. Reject duplicate keys.
+Checker publishes an unseen key when it resolves the submission manifest after compilation.
+Keep previously published tests fixed for the session.
