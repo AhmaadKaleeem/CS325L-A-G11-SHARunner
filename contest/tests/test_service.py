@@ -265,6 +265,26 @@ def run_test(contest_exe, score_exe):
         late_lines, c2r_buf = read_lines(fd_c2r, c2r_buf, timeout=0.2)
         assert not late_lines, f"late submission must not reach Runner: {late_lines}"
 
+        # The manager extends the contest: the new length is reported at once and submissions reopen.
+        proc.stdin.write(f"DURATION|{SESSION}|600000\n".encode())
+        proc.stdin.flush()
+        seen, gui_buf = drain_until(
+            gui_fd, gui_buf, lambda s, _: s.startswith("CONTEST_TIME|") and s.endswith("|600000")
+        )
+        proc.stdin.write(f"SUBMIT|dave|sum-01|cpp|{src_file}\n".encode())
+        proc.stdin.flush()
+        reopened, c2r_buf = read_lines(fd_c2r, c2r_buf)
+        assert len(reopened) == 1 and reopened[0].startswith("SUB|"), reopened
+
+        proc.stdin.write(f"DURATION|{SESSION}|1\nSUBMIT|ended|sum-01|cpp|{src_file}\n".encode())
+        proc.stdin.flush()
+        _, gui_buf = drain_until(
+            gui_fd, gui_buf, lambda s, _: s.startswith("CONTEST_TIME|") and s.endswith("|1")
+        )
+        _, gui_buf = drain_until(gui_fd, gui_buf, lambda s, _: "|ended|sum-01|cpp|Late|" in s)
+        late_lines, c2r_buf = read_lines(fd_c2r, c2r_buf, timeout=0.2)
+        assert not late_lines, late_lines
+
         # A full verdict FIFO must not drop terminal GUI updates.
         scorer = subprocess.check_output(["pgrep", "-P", str(proc.pid), "-f", "sha-score"], text=True)
         stalled_scorer = int(scorer.strip())
