@@ -13,6 +13,7 @@ QHash<QString, QString> tokens(bool dark);
 // The application style sheet with every {{token}} replaced. No placeholder is left.
 QString stylesheet(bool dark);
 QColor color(bool dark, const char* token);
+void pill(bool dark, const QString& tone, QColor* bg, QColor* fg);
 // Syntax colours: keyword, type, string, number, comment, preproc.
 QColor syntax(bool dark, const char* kind);
 // WCAG contrast ratio of two colours.
