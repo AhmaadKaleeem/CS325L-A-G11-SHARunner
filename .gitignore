@@ -1,6 +1,3 @@
-# Local agent tooling and generated graph
-/.claude/
-/graphify-out/
 
 # Build and test output
 /build/

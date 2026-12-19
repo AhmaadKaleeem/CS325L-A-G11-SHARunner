@@ -1,6 +1,6 @@
 # Run Code panel design (M7)
 
-**Status:** Built. Sherbaz (Qt shell) and Haris (Checker) agreed on the open protocol items. Ahmad owns the panel. Three reviewers wrote this: a visual director, a Qt engineer and a UX reviewer.
+**Status:** Built. Sherbaz (Qt shell) and Haris (Checker) agreed on the open protocol items. Ahmad owns the panel.
 
 The panel runs one custom program and shows the result. It uses the Runner pipe frames `CUSTOM`, `CANCEL`, `CUSTOM_RESULT`, `CUSTOM_CE` and `CLEANUP`. See the [IPC protocol](ipc-protocol.md). It never sees the judged-path frames `SUB`, `RUN`, `COMPILED` or `RES`.
 

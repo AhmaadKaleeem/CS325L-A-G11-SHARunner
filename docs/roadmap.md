@@ -1,6 +1,6 @@
 # Roadmap
 
-The [integration ownership](integration-contracts.md) and [approval register](decisions.md) govern this roadmap. The current checkout has [WSL evidence](testing.md) for the three-service judge and Qt supervisor. The shared xv6 image, EXP-04 results, and approval of the recorded specification changes remain open.
+The [integration ownership](integration-contracts.md) and [approval register](decisions.md) govern this roadmap. The current checkout has [WSL evidence](testing.md) for the three-service judge and Qt supervisor. The shared xv6 image and approval of the recorded specification changes remain open.
 
 | Gate | Ahmad | Haris | Sherbaz | Exit evidence |
 |---|---|---|---|---|

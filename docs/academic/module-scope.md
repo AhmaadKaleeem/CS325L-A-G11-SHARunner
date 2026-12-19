@@ -43,7 +43,6 @@ Use the [implementation roadmap](../roadmap.md) and [approval register](../decis
 - **In scope:** repository layout, build system, `docs/ipc-protocol.md`, `docs/decisions.md`, `docs/testing.md`, `/tmp/sharunner/` creation rules.
 - **DECIDE:** FIFO ownership (who creates and deletes), delimiter escaping, path validation, partial-read buffering, malformed and duplicate message handling, cancel message format, termination-reason encoding, unique submission and execution IDs, workspace permissions.
 - **Acceptance:** fresh clone builds with one command; each FIFO has one owner and one documented message set.
-- **Skills:** `system-design`, `codebase-design`, `domain-modeling`, `git-workflow-and-versioning`.
 
 ### R1 Processes (M1)
 
@@ -54,7 +53,6 @@ Use the [implementation roadmap](../roadmap.md) and [approval register](../decis
 - **Out of scope:** security sandbox. Limits and process groups are not one.
 - **Acceptance:** correct, wrong, crashing and looping programs each report the right outcome; no zombies after a run.
 - **Evidence:** raw per-run records (see [testing](../testing.md)).
-- **Skills:** `tdd`, `diagnosing-bugs`, `security-and-hardening`.
 
 ### R2 IPC (M2)
 
@@ -62,7 +60,6 @@ Use the [implementation roadmap](../roadmap.md) and [approval register](../decis
 - **Rules:** one newline-terminated line per message, under `PIPE_BUF` (4096), FIFOs opened `O_RDWR`, paths in messages never contents, infrastructure failure maps to IE never WA.
 - **DECIDE:** pipe deadlock avoidance (drain output while child runs, never wait for exit before reading), output size cap, partial reads, backpressure, peer-death detection. `O_RDWR` means a holder's own write end blocks EOF, so use supervision or timeouts.
 - **Acceptance:** large-output program does not hang; truncated and malformed messages do not crash the service.
-- **Skills:** `api-and-interface-design`, `tdd`, `diagnosing-bugs`.
 
 ### R3 Signals (M3)
 
@@ -70,21 +67,18 @@ Use the [implementation roadmap](../roadmap.md) and [approval register](../decis
 - **Rules:** handlers never lock mutexes, touch Qt, or do complex I/O.
 - **DECIDE:** how the self-pipe dispatcher and the single reaper from R1 fit together.
 - **Acceptance:** many children exiting at once are all reaped exactly once; SIGINT stops the service cleanly.
-- **Skills:** `tdd`, `diagnosing-bugs`.
 
 ### R4 Threads (M4)
 
 - **SPEC:** execution dispatcher thread and resource monitor thread. Monitor stack 256 KB via `pthread_attr_setstacksize()`. Monitor reads `/proc/<pid>/status` every 50 ms and enforces the wall-clock limit.
 - **DECIDE:** timing policy. `RLIMIT_CPU` is whole seconds but limits are in ms; CPU time and wall time differ; use monotonic clocks; 50 ms polling gives about 50 ms precision. Stated policy needed for the TLE test.
 - **Acceptance:** thread shutdown is joinable and leaves no running thread; monitor catches a looping program within the stated tolerance.
-- **Skills:** `observability-and-instrumentation`, `performance-optimization`, `diagnosing-bugs`.
 
 ### R5 Synchronization (M5)
 
 - **SPEC:** counting semaphore `run_slots = 2`; mutex over the job queue and `active_jobs[]`.
 - **DECIDE:** lock order, release of a slot on every exit path (including crash and cancel), no sleeping while holding the mutex.
 - **Acceptance:** with 10 queued jobs never more than 2 run; no deadlock under stress; slot count returns to 2 after every run.
-- **Skills:** `tdd`, `diagnosing-bugs`.
 
 ### R6 Scheduling experiment (M6)
 
@@ -92,20 +86,17 @@ Use the [implementation roadmap](../roadmap.md) and [approval register](../decis
 - **DECIDE:** simulation or real preemption of execution jobs. A FIFO queue is not Round Robin. Linux already schedules the CPU, so define the scheduling unit and how it interacts with two slots before coding.
 - **Acceptance:** reproducible from stored configuration; graphs for both metrics; results explained against theory.
 - **Evidence:** workload files, seeds, raw measurements.
-- **Skills:** `performance-optimization`, `research`.
 
 ### R7 Run Code GUI panel (M7)
 
 - **SPEC:** language selector, source editor, custom input, compilation errors, program output, time (ms), memory (KB), status, cancel button.
 - **Acceptance:** all fields shown; GUI never blocks during a run; cancel works.
-- **Skills:** `codebase-design`, `code-review`. (`frontend-ui-engineering` is web-oriented and not copied here.)
 
 ### X1 xv6: `getcputicks()`
 
 - **SPEC:** return CPU ticks used by the calling process. Add `cpu_ticks` to `proc.h`; zero in `allocproc()`; increment the running process in `usertrap()` and `kerneltrap()` on timer interrupts; syscall and user wrapper.
 - **Test:** `tickstest`. Ticks rise in a busy loop and do not rise while sleeping.
 - **Integration:** one xv6 tree combining all three members' syscalls. Shared files: `syscall.h`, `syscall.c`, `sysproc.c`, `user.h`, `usys.pl`, plus `proc.h`, `proc.c`, `trap.c`, `Makefile`.
-- **Skills:** `diagnosing-bugs`, `tdd`, `git-workflow-and-versioning`.
 
 ---
 
@@ -124,7 +115,6 @@ Use the [implementation roadmap](../roadmap.md) and [approval register](../decis
 - **Known limit:** process groups are not containment. Descendants can call `setsid`/`setpgid`. Grandchildren are not reaped automatically. The PDF limits this mechanism to controlled academic cleanup. See [process management](../process-management.md).
 - **EXTRA:** child subreaper, cgroup v2, isolation. Only as additions, never replacing the required demonstration.
 - **Acceptance:** cancelling a forking, SIGTERM-ignoring program leaves no managed process. Workspace deletion waits for artifact release, and the session FIFOs remain available until coordinated shutdown. Repeated cancel is safe.
-- **Skills:** `tdd`, `diagnosing-bugs`, `security-and-hardening`.
 
 ## Integration G2: service flow
 
@@ -205,7 +195,7 @@ See [optional research](../research/README.md).
 | R6 | Live experiment and graphs for review under DEC-09. | review pending |
 | R7 | Run Code panel built and wired into the Qt shell. See the live Runner integration tests. | Runner demo ready |
 | X1 | Implementation pending. | no |
-| G1, G2, G3 | Group cancellation, judging and coordinated shutdown are implemented. See test evidence for verified scenarios. EXP-04 and remaining fault acceptance checks are open. | partial |
+| G1, G2, G3 | Group cancellation, judging and coordinated shutdown are implemented. See test evidence for verified scenarios. EXP-04 is in `extra-feature/exp04`. Remaining fault acceptance checks are open. | partial |
 | RS | not started | no |
 
 See the [test evidence](../testing.md) for the verified Runner scope.
