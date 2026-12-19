@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 
 PROBLEMS_DIR = Path(__file__).resolve().parents[2] / "checker" / "problems"
-SAMPLES = 1  # leading tests that the statement shows to the user
+SAMPLES = 1  # Public tests in the judge
 
 
 def rng(key):
@@ -189,38 +189,88 @@ def solve_brackets(text):
     return balanced(text.strip()) + "\n"
 
 
+def solve_sum(text):
+    a, b = map(int, text.split())
+    return f"{a + b}\n"
+
+
+GUIDES = {
+    "sum-01": ("Read both integers. Add them and print the result.", "O(1) time and O(1) extra space."),
+    "max-of-n": ("Start with the first integer as the maximum. Replace it when you read a larger integer.",
+                 "O(n) time and O(1) extra space when you read one integer at a time."),
+    "reverse-line": ("Read the whole line, including spaces. Print its characters from last to first.",
+                     "O(n) time and O(n) space to hold the line."),
+    "fizzbuzz": ("For each number, check divisibility by 15 first. Then check 3 and 5.",
+                 "O(n) checks and O(1) extra space when you print each result at once."),
+    "is-prime": ("Reject 1. Try each divisor from 2 through the square root of n.",
+                 "O(sqrt(n)) time and O(1) extra space."),
+    "fibonacci": ("Keep the two current Fibonacci numbers. Update both once for each step from 0 to n.",
+                  "O(n) time and O(1) extra space. Use 64-bit integers."),
+    "gcd-lcm": ("Find the GCD with Euclid's algorithm. Divide a by the GCD, then multiply by b to find the LCM.",
+                "O(log(min(a, b))) time and O(1) extra space. Use 64-bit integers."),
+    "sort-numbers": ("Read all n integers. Sort them with your language's standard sort function.",
+                     "O(n log n) time with a comparison sort. Store n integers."),
+    "count-vowels": ("Read the line. Add one for each letter in AEIOU or aeiou.",
+                     "O(n) time and O(1) extra space beyond the input line."),
+    "prime-count": ("Use a sieve. For each prime p, mark its multiples from p squared through n.",
+                    "O(n log log n) time and O(n) space."),
+    "balanced-brackets": ("Push each opening bracket onto a stack. Match each closing bracket against the stack's top.",
+                          "Reject unmatched brackets. Use O(n) time and O(n) extra space."),
+}
+
+EXTRA_EXAMPLES = {
+    "sum-01": ("-7 7\n", "0 -3\n"),
+    "max-of-n": ("4\n-8 -3 -12 -5\n", "5\n4 1 9 9 2\n"),
+    "reverse-line": ("blue sky\n", "1221\n"),
+    "fizzbuzz": ("4\n", "6\n"),
+    "is-prime": ("29\n", "49\n"),
+    "fibonacci": ("6\n", "12\n"),
+    "gcd-lcm": ("8 12\n", "9 10\n"),
+    "sort-numbers": ("4\n2 -3 0 2\n", "3\n4 1 -1\n"),
+    "count-vowels": ("Tea Time\n", "sky\n"),
+    "prime-count": ("5\n", "20\n"),
+    "balanced-brackets": ("{[()]}\n", "([)]\n"),
+}
+
+
 PROBLEMS = [
     {
+        "key": "sum-01", "title": "Sum 01",
+        "text": "Read two integers on one line. Print their sum.",
+        "limits": "Each integer is between -10^9 and 10^9.",
+        "tests": lambda: ["2 3\n", "-4 10\n", "1000000 2000000\n"], "solve": solve_sum,
+    },
+    {
         "key": "max-of-n",
-        "title": "Largest number",
+        "title": "Largest Number",
         "text": "The first line holds n. The second line holds n integers.\nPrint the largest of them.",
         "limits": "1 <= n <= 100000. Each integer fits in the range -10^9 to 10^9.",
         "tests": make_max, "solve": solve_max,
     },
     {
         "key": "reverse-line",
-        "title": "Reverse a line",
+        "title": "Reverse a Line",
         "text": "Read one line of text and print it with the characters in reverse order.",
         "limits": "The line has 1 to 5000 characters: letters, digits and spaces.",
         "tests": make_reverse, "solve": solve_reverse,
     },
     {
         "key": "fizzbuzz",
-        "title": "Fizz and Buzz",
+        "title": "FizzBuzz",
         "text": "Read n. Print the numbers 1 to n, one per line.\nPrint Fizz for a multiple of 3, Buzz for a multiple of 5 and FizzBuzz for a multiple of both.\nPrint the word instead of the number.",
         "limits": "1 <= n <= 100000.",
         "tests": lambda: [f"{n}\n" for n in (1, 3, 5, 15, 16, 100, 1000, 100000)], "solve": solve_fizzbuzz,
     },
     {
         "key": "is-prime",
-        "title": "Prime test",
+        "title": "Prime Test",
         "text": "Read n. Print YES if n is a prime number. Print NO if it is not.",
         "limits": "1 <= n <= 10^9.",
         "tests": make_prime, "solve": solve_prime,
     },
     {
         "key": "fibonacci",
-        "title": "Fibonacci number",
+        "title": "Fibonacci Number",
         "text": "The Fibonacci numbers start with F(0) = 0 and F(1) = 1. Each next number is the sum of the two before it.\nRead n and print F(n).",
         "limits": "0 <= n <= 90. The answer fits in a signed 64-bit integer.",
         "tests": lambda: [f"{n}\n" for n in (0, 1, 2, 10, 30, 50, 80, 90)], "solve": solve_fib,
@@ -234,28 +284,28 @@ PROBLEMS = [
     },
     {
         "key": "sort-numbers",
-        "title": "Sort the numbers",
+        "title": "Sort the Numbers",
         "text": "The first line holds n. The second line holds n integers.\nPrint the integers in ascending order on one line, separated by single spaces.",
         "limits": "1 <= n <= 20000. Each integer fits in the range -10^9 to 10^9.",
         "tests": make_sort, "solve": solve_sort,
     },
     {
         "key": "count-vowels",
-        "title": "Count the vowels",
+        "title": "Count the Vowels",
         "text": "Read one line of text. Print how many of its letters are vowels (a, e, i, o, u).\nUpper case and lower case letters both count.",
-        "limits": "The line has 1 to 5000 characters: letters and spaces.",
+        "limits": "The line has 1 to 5000 characters. It contains letters and spaces.",
         "tests": make_vowels, "solve": solve_vowels,
     },
     {
         "key": "prime-count",
-        "title": "Count the primes",
+        "title": "Count the Primes",
         "text": "Read n. Print how many prime numbers are less than or equal to n.\nA solution that tests every number one by one is too slow for the large tests.",
         "limits": "1 <= n <= 5000000.",
         "tests": make_primecount, "solve": solve_primecount,
     },
     {
         "key": "balanced-brackets",
-        "title": "Balanced brackets",
+        "title": "Balanced Brackets",
         "text": "Read one line made of the characters ( ) [ ] { }.\nPrint YES if every bracket closes in the right order. Print NO if it does not.",
         "limits": "The line has 2 to 10000 characters.",
         "tests": make_brackets, "solve": solve_brackets,
@@ -263,12 +313,15 @@ PROBLEMS = [
 ]
 
 
-def statement(problem, first_input, first_output):
-    return (
-        f"{problem['title']}\n\n{problem['text']}\n\nLimits: {problem['limits']}\n\n"
-        f"Sample input:\n{first_input}\nSample output:\n{first_output}\n"
-        f"Test 1 is a sample. The others are hidden.\n"
-    )
+def statement(problem, inputs):
+    examples = [inputs[0], *EXTRA_EXAMPLES[problem["key"]]]
+    if set(examples) & set(inputs[SAMPLES:]):
+        raise ValueError(f"Statement exposes a hidden input for {problem['key']}")
+    sections = [problem["title"], problem["text"], f"**Constraints**\n{problem['limits']}"]
+    for number, given in enumerate(examples, 1):
+        expected = problem["solve"](given).rstrip("\n")
+        sections.append(f"**Example {number}**\nInput\n{given}Output\n{expected}")
+    return "\n\n".join(sections) + "\n"
 
 
 def build(problem):
@@ -278,7 +331,8 @@ def build(problem):
         files[f"{number}.in"] = text
         files[f"{number}.out"] = problem["solve"](text)
     files["samples"] = f"{SAMPLES}\n"
-    files["statement.txt"] = statement(problem, files["1.in"], files["1.out"])
+    files["statement.txt"] = statement(problem, inputs)
+    files["solution.txt"] = "\n\n".join(GUIDES[problem["key"]]) + "\n"
     return files
 
 

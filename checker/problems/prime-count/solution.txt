@@ -1,0 +1,3 @@
+Use a sieve. For each prime p, mark its multiples from p squared through n.
+
+O(n log log n) time and O(n) space.

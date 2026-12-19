@@ -1,0 +1,3 @@
+Reject 1. Try each divisor from 2 through the square root of n.
+
+O(sqrt(n)) time and O(1) extra space.

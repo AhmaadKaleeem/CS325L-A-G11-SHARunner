@@ -1,0 +1,3 @@
+Read all n integers. Sort them with your language's standard sort function.
+
+O(n log n) time with a comparison sort. Store n integers.

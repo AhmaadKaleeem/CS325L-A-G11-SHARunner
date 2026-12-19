@@ -1,0 +1,3 @@
+Find the GCD with Euclid's algorithm. Divide a by the GCD, then multiply by b to find the LCM.
+
+O(log(min(a, b))) time and O(1) extra space. Use 64-bit integers.
