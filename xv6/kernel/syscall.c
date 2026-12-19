@@ -103,6 +103,9 @@ extern uint64 sys_link(void);
 extern uint64 sys_mkdir(void);
 extern uint64 sys_close(void);
 extern uint64 sys_sync(void);
+extern uint64 sys_getcputicks(void);
+extern uint64 sys_getforkcount(void);
+extern uint64 sys_getrunnablecount(void);
 
 // An array mapping syscall numbers from syscall.h
 // to the function that handles the system call.
@@ -130,6 +133,9 @@ static uint64 (*syscalls[])(void) = {
   [SYS_mkdir]   = sys_mkdir,
   [SYS_close]   = sys_close,
   [SYS_sync]    = sys_sync,
+  [SYS_getcputicks] = sys_getcputicks,
+  [SYS_getforkcount] = sys_getforkcount,
+  [SYS_getrunnablecount] = sys_getrunnablecount,
   // clang-format on
 };
 

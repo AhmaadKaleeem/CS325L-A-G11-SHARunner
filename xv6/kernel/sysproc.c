@@ -110,3 +110,23 @@ sys_uptime(void)
   release(&tickslock);
   return xticks;
 }
+
+// Successful forks made by the calling process.
+uint64
+sys_getforkcount(void)
+{
+  return myproc()->nforks;
+}
+
+uint64
+sys_getrunnablecount(void)
+{
+  return getrunnablecount();
+}
+
+// CPU ticks charged to the caller: timer interrupts that arrived while it ran.
+uint64
+sys_getcputicks(void)
+{
+  return myproc()->cpu_ticks;
+}

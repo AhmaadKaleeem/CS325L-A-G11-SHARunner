@@ -10,6 +10,38 @@ struct cpu cpus[NCPU];
 
 struct proc proc[NPROC];
 
+static volatile int runnable_count = 0;
+
+static void
+set_proc_state(struct proc *p, enum procstate next)
+{
+  if(p->state != RUNNABLE && next == RUNNABLE)
+    __atomic_add_fetch(&runnable_count, 1, __ATOMIC_SEQ_CST);
+  else if(p->state == RUNNABLE && next != RUNNABLE)
+    __atomic_sub_fetch(&runnable_count, 1, __ATOMIC_SEQ_CST);
+  p->state = next;
+}
+
+int
+getrunnablecount(void)
+{
+#ifdef RUNQ_VERIFY
+  // In the single-hart verification build, interrupts are the only way to
+  // switch processes during this snapshot. Keep the scan and count together.
+  push_off();
+  int scanned = 0;
+  for(struct proc *p = proc; p < &proc[NPROC]; p++)
+    if(p->state == RUNNABLE)
+      scanned++;
+  int recorded = __atomic_load_n(&runnable_count, __ATOMIC_SEQ_CST);
+  pop_off();
+  return recorded == scanned ? recorded : -1;
+#else
+  return __atomic_load_n(&runnable_count, __ATOMIC_SEQ_CST);
+#endif
+}
+
+
 struct proc *initproc;
 
 int nextpid = 1;
@@ -124,6 +156,8 @@ allocproc(void)
 found:
   p->pid = allocpid();
   p->state = USED;
+  p->nforks = 0;
+  p->cpu_ticks = 0;
 
   // Allocate a trapframe page.
   if ((p->trapframe = (struct trapframe *)kalloc()) == 0) {
@@ -225,7 +259,7 @@ userinit(void)
 
   p->cwd = namei("/");
 
-  p->state = RUNNABLE;
+  set_proc_state(p, RUNNABLE);
 
   release(&p->lock);
 }
@@ -298,8 +332,11 @@ kfork(void)
   release(&wait_lock);
 
   acquire(&np->lock);
-  np->state = RUNNABLE;
+  set_proc_state(np, RUNNABLE);
   release(&np->lock);
+
+  // Counted only now that nothing can fail. Only p writes its own count.
+  p->nforks++;
 
   return pid;
 }
@@ -448,7 +485,7 @@ scheduler(void)
         // Switch to chosen process.  It is the process's job
         // to release its lock and then reacquire it
         // before jumping back to us.
-        p->state = RUNNING;
+        set_proc_state(p, RUNNING);
         c->proc = p;
         swtch(&c->context, &p->context);
 
@@ -502,7 +539,7 @@ yield(void)
 {
   struct proc *p = myproc();
   acquire(&p->lock);
-  p->state = RUNNABLE;
+  set_proc_state(p, RUNNABLE);
   sched();
   release(&p->lock);
 }
@@ -587,7 +624,7 @@ wakeup(void *chan)
       // If this waiting process has gotten so far as to actually
       // go to sleep, also set it back to RUNNING.
       if (p->state == SLEEPING) {
-        p->state = RUNNABLE;
+        set_proc_state(p, RUNNABLE);
       }
     }
     release(&p->lock);
@@ -611,7 +648,7 @@ kkill(int pid)
       p->killed = 1;
       if (p->state == SLEEPING) {
         // Wake process from sleep().
-        p->state = RUNNABLE;
+        set_proc_state(p, RUNNABLE);
       }
       release(&p->lock);
       return 0;

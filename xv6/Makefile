@@ -65,6 +65,12 @@ DETFLAGS = -ffile-prefix-map=$(CURDIR)=.
 
 CFLAGS = -Wall -Werror -Wno-unknown-attributes -O -fno-omit-frame-pointer -ggdb -gdwarf-2
 CFLAGS += $(DETFLAGS)
+ifeq ($(RUNQ_VERIFY),1)
+ifneq ($(CPUS),1)
+$(error RUNQ_VERIFY requires CPUS=1)
+endif
+CFLAGS += -DRUNQ_VERIFY
+endif
 CFLAGS += -march=rv64gc
 CFLAGS += -std=gnu99
 CFLAGS += -MD
@@ -134,6 +140,8 @@ UPROGS=\
 	$U/_cat\
 	$U/_echo\
 	$U/_forktest\
+	$U/_forkcnttest\
+	$U/_tickstest\
 	$U/_grep\
 	$U/_init\
 	$U/_kill\
@@ -141,6 +149,7 @@ UPROGS=\
 	$U/_ls\
 	$U/_mkdir\
 	$U/_rm\
+	$U/_runqtest\
 	$U/_sh\
 	$U/_stressfs\
 	$U/_usertests\

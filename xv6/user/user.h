@@ -25,6 +25,9 @@ char *sys_sbrk(int, int);
 int pause(int);
 int uptime(void);
 int sync(void);
+int getcputicks(void);
+int getforkcount(void);
+int getrunnablecount(void);
 
 // ulib.c
 int stat(const char *, struct stat *);
