@@ -133,12 +133,13 @@ if(Qt6_FOUND)
 
     # Main window shell, supervisor, Contest & Scoreboard panel (M7, G3).
     add_library(shell_ui STATIC
+        src/gui/shell/problem_store.cpp
         src/gui/shell/supervisor_link.cpp
         src/gui/shell/supervised_runner_link.cpp
         src/gui/shell/contest_controller.cpp
         src/gui/shell/contest_panel.cpp
         src/gui/shell/main_window.cpp)
-    target_link_libraries(shell_ui PUBLIC runcode problems_panel Qt6::Widgets)
+    target_link_libraries(shell_ui PUBLIC runcode problems_panel Qt6::Widgets PRIVATE sharunner_ipc)
 
     add_executable(sharunner-gui src/gui/shell/main.cpp)
     target_link_libraries(sharunner-gui shell_ui)
