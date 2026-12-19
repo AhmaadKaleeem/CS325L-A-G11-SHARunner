@@ -142,7 +142,7 @@ Additional process evidence covers C and Python paths, pressure on both slots, h
 
 | Owner and ID | Inputs | Outputs |
 |---|---|---|
-| Ahmad [EXP-01](../experiments/exp01/README.md) | FCFS vs RR over the two execution slots, 10–200 jobs, 10/50/100 ms quantum | Mean wait and turnaround in ms |
+| Ahmad [EXP-01](../graphs/exp01/README.md) | FCFS vs RR over the two execution slots, 10–200 jobs, 10/50/100 ms quantum | Mean wait and turnaround in ms |
 | Haris EXP-02 | FIFO vs LRU test-data cache, 2–32 entries and different expected-output access patterns | Hit ratio and misses (the page-fault analogue) |
 | Sherbaz EXP-03 | Priority+Aging vs SJF, steady versus closing burst, estimated size = test count × time limit | Mean and max queue wait |
 | Group EXP-04 | 1–64 spawned processes, depth 1–8, including controlled TERM-resistant programs | Cleanup latency and percent of runs with zero remaining members, plus actual reap count |
@@ -163,7 +163,7 @@ Run `ctest --test-dir <build> -R 'runner_custom|runcode'`. `runner_custom` sends
 
 ## Runner and Checker together
 
-`tests/integration/runner_checker_test.py` starts the real Runner and the real Checker on shared FIFOs. The test acts as Contest (it sends `SUB` and reads `VERDICT`) and as the GUI (Checker stdin and stdout). Nothing else is mocked.
+`app/tests/integration/runner_checker_test.py` starts the real Runner and the real Checker on shared FIFOs. The test acts as Contest (it sends `SUB` and reads `VERDICT`) and as the GUI (Checker stdin and stdout). Nothing else is mocked.
 
 Build from the repository root, then run the test in WSL Ubuntu. The test uses `/tmp/sharunner` and refuses to run while that directory exists.
 
@@ -199,7 +199,7 @@ Verified on 19 December 2026 in WSL2 Ubuntu (GCC 15.2, CMake 4.2.3, Qt 6.10.2):
 - **Full stack (`full_stack`):** Real services scored submissions, replayed scorer history, handled Cancel, and rejected late admission. During active judging, SIGINT shut down the Qt supervisor and its descendants and removed the session FIFOs. The standings snapshot survived removal of the session root.
 - **Shutdown soak** passed 20 consecutive runs with `ctest --test-dir build -R '^full_stack$' --repeat until-fail:20 --output-on-failure`. The GUI installs its signal handlers before starting services.
 - **WSLg smoke test** opened the window with the Wayland backend. SIGINT exited successfully, preserved the standings snapshot, and removed the session root.
-- **EXP-03 (`experiments/exp03/`):** 72 trials and 6,660 job records verified by `verify_results.py` and `test_verify_results.py`.
-- **xv6 (`xv6/getrunnablecount.patch`):** Applied to pinned MIT xv6-riscv in WSL. QEMU passed the single-hart `proc[]` scan with four busy children and the normal three-hart `runqtest`. Removing the RUNNABLE decrement made the scan fail. The shared three-syscall image remains pending.
+- **EXP-03 (`graphs/exp03/`):** 72 trials and 6,660 job records verified by `verify_results.py` and `test_verify_results.py`.
+- **xv6 (`patches/getrunnablecount.patch`):** Applied to pinned MIT xv6-riscv in WSL. QEMU passed the single-hart `proc[]` scan with four busy children and the normal three-hart `runqtest`. Removing the RUNNABLE decrement made the scan fail. The shared three-syscall image remains pending.
 
 The Runner passed the 1,100-submission compile burst. AT-02 returned TLE in 1,009 ms wall time and reaped the child. The full `runner_fault_resource` suite still fails when the live Runner receives a 64 MiB address-space limit. The custom run can lose its terminal reply while Runner stays alive. The failing case passed by itself. The full project gate remains open.

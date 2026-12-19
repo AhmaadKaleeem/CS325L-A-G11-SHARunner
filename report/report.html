@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>SHA Runner: Online Judge. Final report, group G11</title>
+<style>
+  @page { size: A4; margin: 22mm 20mm; }
+  body { font: 11pt/1.5 "Segoe UI", Arial, sans-serif; color: #1b1b1b; }
+  h1 { font-size: 22pt; margin: 0 0 4pt; }
+  h2 { font-size: 15pt; margin: 22pt 0 6pt; border-bottom: 1px solid #999; padding-bottom: 3pt; page-break-after: avoid; }
+  h3 { font-size: 12pt; margin: 14pt 0 4pt; page-break-after: avoid; }
+  table { border-collapse: collapse; width: 100%; margin: 8pt 0; font-size: 10pt; }
+  th, td { border: 1px solid #aaa; padding: 3pt 6pt; text-align: left; vertical-align: top; }
+  th { background: #eee; }
+  code { font: 9.5pt Consolas, monospace; }
+  pre { font: 9pt/1.35 Consolas, monospace; background: #f4f4f4; padding: 6pt; white-space: pre-wrap; }
+  .cover { page-break-after: always; padding-top: 60mm; }
+  .cover p { margin: 3pt 0; }
+  img { max-width: 100%; }
+</style>
+</head>
+<body>
+
+<div class="cover">
+  <h1>SHA Runner: Online Judge</h1>
+  <p>Operating Systems Lab (CS-325L), BSCS V-A, Air University Islamabad</p>
+  <p>Group G11. Final report.</p>
+  <table style="width:auto; margin-top:24pt">
+    <tr><th>Member</th><th>Registration no.</th><th>Module</th></tr>
+    <tr><td>Ahmad Kaleem Bhatti</td><td>242820</td><td>Member 1: Compiler and Runner, Run Code panel</td></tr>
+    <tr><td>Muhammad Haris</td><td>242790</td><td>Member 2: Checker and Test Manager, shared IPC library</td></tr>
+    <tr><td>Muhammad Sherbaz Zafar</td><td>242835</td><td>Member 3: Contest and Scoreboard, Qt shell, shutdown</td></tr>
+  </table>
+  <p style="margin-top:18pt">Repository: https://github.com/AhmaadKaleeem/sha-runner</p>
+</div>
+
+<h2>1. System design</h2>
+<p>SHA Runner is a Linux desktop judge. A Qt shell (<code>sharunner-gui</code>) starts and supervises three
+independent services with <code>QProcess</code>. The services run on one machine and talk over four named
+FIFOs under <code>/tmp/sharunner/</code>. Each message is one text line under 4096 bytes. A message carries
+file paths, never file contents.</p>
+<table>
+  <tr><th>Service</th><th>Executable</th><th>Job</th></tr>
+  <tr><td>Compiler and Runner</td><td><code>sharunner-runner</code></td><td>Prepare and compile a submission, run it with limits, report exit status, CPU time and peak memory</td></tr>
+  <tr><td>Checker and Test Manager</td><td><code>sharunner-checker</code>, <code>sha-compare</code></td><td>Order the tests, compare output, decide the verdict</td></tr>
+  <tr><td>Contest and Scoreboard</td><td><code>sharunner-contest</code>, <code>sha-score</code></td><td>Admit submissions, enforce the deadline, rank teams</td></tr>
+</table>
+<p>The judging flow is: Contest sends <code>SUB</code> to the Runner. The Runner answers <code>COMPILED</code> to the
+Checker. The Checker sends <code>RUN</code> for each test. The Runner answers <code>RES</code>. The Checker sends
+<code>VERDICT</code> to Contest. Verdicts are AC, WA, TLE, MLE, RE, CE and IE. A failure of the judge is IE, never WA.
+The full design is in <code>docs/architecture.md</code>, <code>docs/ipc-protocol.md</code> and
+<code>docs/state-machines.md</code>.</p>
+
+<h2>2. Module 1: Compiler and Runner (Ahmad Kaleem Bhatti, 242820)</h2>
+<p>Folder: <code>module1-242820/</code>. Targets: <code>sharunner-runner</code>, <code>sharunner-runcode</code>.</p>
+<table>
+  <tr><th>Mechanism</th><th>Implementation</th></tr>
+  <tr><td>M1 Processes</td><td><code>fork</code>, <code>setrlimit</code> (CPU, address space, process count), <code>execvp</code>, <code>wait4</code>. One workspace per submission. C and C++ compile first (CE on failure). Python runs after a syntax check.</td></tr>
+  <tr><td>M2 IPC</td><td>Pipes between the Runner and the execution host. Incoming FIFOs from Contest and Checker, outgoing FIFO to the Checker. <code>poll()</code> over the inputs. Output is drained while the program runs.</td></tr>
+  <tr><td>M3 Signals</td><td><code>SIGCHLD</code> handler writes one byte to a self-pipe. A dispatcher reaps children. <code>SIGINT</code> sets a stop flag.</td></tr>
+  <tr><td>M4 Threads</td><td>Dispatcher thread and resource monitor thread. The monitor reads <code>/proc/&lt;pid&gt;/status</code> every 50 ms and enforces the wall-clock limit. Monitor stack is 256 KB.</td></tr>
+  <tr><td>M5 Synchronization</td><td>Counting semaphore <code>run_slots</code> = 2 and a mutex over the job queue. Two jobs run at once. Others wait.</td></tr>
+  <tr><td>M6 Experiment EXP-01</td><td>FCFS against Round Robin (10, 50, 100 ms) on the two slots. Scripts, data and graphs are in <code>graphs/exp01/</code>.</td></tr>
+  <tr><td>M7 Run Code panel</td><td>Qt panel with language selector, editor, custom input, compile errors, output, time, memory, status and Cancel. Code is in <code>module1-242820/src/gui/runcode/</code>.</td></tr>
+  <tr><td>xv6</td><td><code>getcputicks()</code>, test <code>tickstest</code>, <code>patches/member1.patch</code>.</td></tr>
+</table>
+<p>Tests: <code>module1-242820/tests/</code> (unit, adversarial and fault-injection suites). Run them with
+<code>ctest -R "runner_|execute|prepare|signals|resource_monitor|runcode"</code>.</p>
+
+<h2>3. Module 2: Checker and Test Manager (Muhammad Haris, 242790)</h2>
+<p>Folder: <code>module2-242790/</code>. Targets: <code>sharunner-checker</code>, <code>sha-compare</code>, <code>sharunner_ipc</code>.</p>
+<table>
+  <tr><th>Mechanism</th><th>Implementation</th></tr>
+  <tr><td>M1 Processes</td><td><code>sha-compare</code> runs once per test through <code>fork</code>, <code>execl</code> and <code>waitpid</code>. The result comes back over a pipe, for example <code>WA line=12</code>.</td></tr>
+  <tr><td>M2 IPC</td><td>Shared IPC library in <code>module2-242790/ipc/</code>: codec, framer, writer and FIFO helpers used by all services.</td></tr>
+  <tr><td>M3 Signals</td><td><code>SIGUSR1</code> asks for queue status. <code>SIGINT</code> stops the service.</td></tr>
+  <tr><td>M4 Threads</td><td>Test dispatcher and detached comparator threads. Shutdown waits until no comparator is active.</td></tr>
+  <tr><td>M5 Synchronization</td><td>Semaphore <code>pending_tests</code> and a mutex over the results and verdict aggregation.</td></tr>
+  <tr><td>M6 Experiment EXP-02</td><td>FIFO against LRU on a test-data cache, 2 to 32 slots. A simulation. Data and graphs are in <code>graphs/exp02/</code>.</td></tr>
+  <tr><td>M7 Problems and Tests panel</td><td>Qt panel in <code>module2-242790/checker/panel/</code>.</td></tr>
+  <tr><td>xv6</td><td><code>getforkcount()</code>, test <code>forkcnttest</code>, <code>patches/member2.patch</code>.</td></tr>
+</table>
+
+<h2>4. Module 3: Contest and Scoreboard (Muhammad Sherbaz Zafar, 242835)</h2>
+<p>Folder: <code>module3-242835/</code>. Targets: <code>sharunner-contest</code>, <code>sha-score</code>. The Qt main window is in <code>app/</code>.</p>
+<table>
+  <tr><th>Mechanism</th><th>Implementation</th></tr>
+  <tr><td>M1 Processes</td><td><code>sha-score</code> ranks teams. Contest starts it once per contest.</td></tr>
+  <tr><td>M2 IPC</td><td>Pipes to the scorer. Incoming FIFO from the Checker, outgoing FIFO to the Runner.</td></tr>
+  <tr><td>M3 Signals</td><td><code>SIGALRM</code> from <code>setitimer</code> every second sets a flag. <code>SIGINT</code> saves the standings outside the handler.</td></tr>
+  <tr><td>M4 Threads</td><td>Intake thread and standings thread.</td></tr>
+  <tr><td>M5 Synchronization</td><td>Semaphore <code>board_pending</code> and a mutex over submissions and standings.</td></tr>
+  <tr><td>M6 Experiment EXP-03</td><td>Priority with Aging against SJF on a steady and an end-burst workload. Data and graphs are in <code>graphs/exp03/</code>.</td></tr>
+  <tr><td>M7 Contest and Scoreboard panel</td><td>Qt panel in <code>module3-242835/src/gui/shell/</code>. The user sets the contest length, picks a problem, submits code and watches standings. A manager adds problems.</td></tr>
+  <tr><td>xv6</td><td><code>getrunnablecount()</code>, test <code>runqtest</code>, <code>patches/member3.patch</code>.</td></tr>
+</table>
+<p>Scoring is ICPC style: problems solved, then penalty time. Each wrong attempt adds 20 minutes.</p>
+
+<h2>5. Integration</h2>
+<p>The shell in <code>app/</code> starts the three services, passes a session token, and shows three tabs in one window:
+Contest and Scoreboard, Problems and Tests, and Run Code. On <code>SIGINT</code> the shell stops the services in order:
+it stops intake, finishes or stops active work, kills execution children, reaps them, removes the FIFOs and exits.</p>
+<p>Integration tests are in <code>app/tests/integration/</code>: <code>runner_checker</code> (Runner with Checker) and
+<code>full_stack</code> (GUI, Contest, Runner and Checker together).</p>
+<h3>Build and run</h3>
+<pre>cmake -S . -B build
+cmake --build build -j4
+ctest --test-dir build -LE slow --output-on-failure
+./build/sharunner-gui ./module2-242790/checker/problems</pre>
+
+<h2>6. Extra feature: Cancel and Clean Kill</h2>
+<p>A user can cancel a queued or running submission. The Runner starts each program in its own process group. On cancel
+it sends <code>SIGTERM</code> to the group, waits 500 ms, sends <code>SIGKILL</code>, reaps every child and reports how many
+processes it cleaned up. A cancelled submission never reaches comparison and never scores. The GUI shows the states
+Cancelled and Cleaned (N reaped). Code and tests are listed in <code>extra-feature/README.md</code>.</p>
+<p>Known limit: a process group is not a container. A descendant that calls <code>setsid</code> leaves the group.
+See <code>docs/process-management.md</code>.</p>
+
+<h2>7. xv6</h2>
+<p>The <code>xv6/</code> folder holds MIT xv6-riscv at commit <code>fa2ddcb7ca87a77af579380a6eafd5aff163b44f</code>, then the
+patched tree. <code>patches/combined.patch</code> adds <code>getcputicks()</code> (23), <code>getforkcount()</code> (24) and
+<code>getrunnablecount()</code> (25) with the test programs <code>tickstest</code>, <code>forkcnttest</code> and
+<code>runqtest</code>. The patched kernel boots in QEMU and passes the three tests on 1, 2 and 3 harts.</p>
+<pre>python3 xv6/run_test.py xv6 3</pre>
+
+<h2>8. Experiments</h2>
+<table>
+  <tr><th>ID</th><th>Owner</th><th>Question</th><th>Where</th></tr>
+  <tr><td>EXP-01</td><td>Ahmad</td><td>FCFS against Round Robin on the two Runner slots</td><td><code>graphs/exp01/</code></td></tr>
+  <tr><td>EXP-02</td><td>Haris</td><td>FIFO against LRU for the test-data cache</td><td><code>graphs/exp02/</code></td></tr>
+  <tr><td>EXP-03</td><td>Sherbaz</td><td>SJF against Priority with Aging on contest workloads</td><td><code>graphs/exp03/</code></td></tr>
+</table>
+<p>Each folder has a README with the method, the exact commands, the limits of the result and the result files.
+EXP-04 (cleanup time against process count and tree depth for Cancel and Clean Kill) is not yet recorded.</p>
+
+<h2>9. Each member's contribution</h2>
+<table>
+  <tr><th>Member</th><th>Contribution</th></tr>
+  <tr><td>Ahmad Kaleem Bhatti</td><td>Module 1 (M1 to M7), EXP-01, <code>getcputicks()</code>, process-group kill in the Cancel and Clean Kill feature, Run Code panel.</td></tr>
+  <tr><td>Muhammad Haris</td><td>Module 2 (M1 to M7), shared IPC library, EXP-02, <code>getforkcount()</code>, cancel handling in the Checker, process-tree test program.</td></tr>
+  <tr><td>Muhammad Sherbaz Zafar</td><td>Module 3 (M1 to M7), Qt main window, coordinated shutdown, EXP-03, <code>getrunnablecount()</code>, cancel controls in the GUI.</td></tr>
+</table>
+<p>The Git history of each folder shows who wrote which part.</p>
+
+</body>
+</html>

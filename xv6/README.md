@@ -1,29 +1,29 @@
 # xv6 system calls
 
-This folder holds one patch for each member and one combined patch. All patches apply to MIT
+The patches are in [../patches](../patches). This folder holds the xv6 source: the original at commit `xv6: original source`, then the patched tree. All patches apply to MIT
 [xv6-riscv](https://github.com/mit-pdos/xv6-riscv) at commit `fa2ddcb7ca87a77af579380a6eafd5aff163b44f`.
 
 | File | System call | Number | Test program | Owner |
 |---|---|---|---|---|
-| `getcputicks.patch` | `getcputicks()` | 23 | `tickstest` | Ahmad |
-| `getforkcount.patch` | `getforkcount()` | 24 | `forkcnttest` | Haris |
-| `getrunnablecount.patch` | `getrunnablecount()` | 25 | `runqtest` | Sherbaz |
-| `combined.patch` | all three | 23 to 25 | all three | all |
+| `member1.patch` | `getcputicks()` | 23 | `tickstest` | Ahmad |
+| `member2.patch` | `getforkcount()` | 24 | `forkcnttest` | Haris |
+| `member3.patch` | `getrunnablecount()` | 25 | `runqtest` | Sherbaz |
+| `patches/combined.patch` | all three | 23 to 25 | all three | all |
 
 Each single patch applies to a clean tree. The three single patches change the same files, so they do not
-apply one after the other. Use `combined.patch` to get all three calls in one kernel.
+apply one after the other. Use `patches/combined.patch` to get all three calls in one kernel.
 
 ```sh
 git clone https://github.com/mit-pdos/xv6-riscv.git
 cd xv6-riscv
 git checkout fa2ddcb7ca87a77af579380a6eafd5aff163b44f
-git apply /path/to/sha-runner/xv6/combined.patch
+git apply -p2 /path/to/sha-runner/patches/combined.patch   # member1 to member3: git apply member1.patch
 python3 /path/to/sha-runner/xv6/run_test.py . 3     # boots QEMU with 3 harts, runs the three tests
 ```
 
 `run_test.py` needs `gcc-riscv64-linux-gnu`, `binutils-riscv64-linux-gnu` and `qemu-system-riscv`.
-Evidence: `combined.patch` applied to a clean tree passes all three tests on 1, 2 and 3 harts.
-`getcputicks.patch` alone passes `tickstest` on 2 harts.
+Evidence: `patches/combined.patch` applied to a clean tree passes all three tests on 1, 2 and 3 harts.
+`member1.patch` alone passes `tickstest` on 2 harts.
 
 ## `getcputicks()`
 
@@ -90,7 +90,7 @@ members' changes go into one xv6 tree and touch the same files, so they must be 
 
 # xv6: `getrunnablecount()`
 
-Sherbaz's xv6 system call (G11-XV6, AT-09). Patch: `xv6/getrunnablecount.patch` against
+Sherbaz's xv6 system call (G11-XV6, AT-09). Patch: `patches/member3.patch` against
 MIT `xv6-riscv` commit `fa2ddcb7ca87a77af579380a6eafd5aff163b44f`.
 
 ## How it works
