@@ -188,6 +188,8 @@ void ShellTest::scoreboardAndHistoryUpdate() {
 
     QCOMPARE(panel.historyTable()->rowCount(), 1);
     QCOMPARE(panel.historyTable()->item(0, 1)->text(), QStringLiteral("alice"));
+    QCOMPARE(panel.historyTable()->item(0, 2)->text(), QStringLiteral("Sum 01"));
+    QCOMPARE(panel.historyTable()->item(0, 3)->text(), QStringLiteral("C++"));
     QCOMPARE(panel.historyTable()->item(0, 4)->text(), QStringLiteral("Judged"));
     QCOMPARE(panel.historyTable()->item(0, 5)->text(), QStringLiteral("AC (3/3)"));
 
@@ -196,14 +198,14 @@ void ShellTest::scoreboardAndHistoryUpdate() {
     QCOMPARE(panel.scoreboardTable()->item(0, 1)->text(), QStringLiteral("alice"));
     QCOMPARE(panel.scoreboardTable()->item(0, 2)->text(), QStringLiteral("1"));
     QCOMPARE(panel.scoreboardTable()->item(0, 3)->text(), QStringLiteral("12"));
-    QCOMPARE(panel.scoreboardTable()->horizontalHeaderItem(4)->text(), QStringLiteral("sum-01"));
+    QCOMPARE(panel.scoreboardTable()->horizontalHeaderItem(4)->text(), QStringLiteral("Sum 01"));
     QCOMPARE(panel.scoreboardTable()->item(0, 4)->text(), QStringLiteral("12 min"));
 
     emit sup.serviceLine(ServiceRole::Contest, QByteArrayLiteral(
         "SCORE_ROW|1|alice|1|12|720000|fresh-task:WA:2:0,sum-01:AC:0:12"));
     emit sup.serviceLine(ServiceRole::Contest, QByteArrayLiteral("SCORE_END|1"));
-    QCOMPARE(panel.scoreboardTable()->horizontalHeaderItem(4)->text(), QStringLiteral("sum-01"));
-    QCOMPARE(panel.scoreboardTable()->horizontalHeaderItem(5)->text(), QStringLiteral("fresh-task"));
+    QCOMPARE(panel.scoreboardTable()->horizontalHeaderItem(4)->text(), QStringLiteral("Sum 01"));
+    QCOMPARE(panel.scoreboardTable()->horizontalHeaderItem(5)->text(), QStringLiteral("Fresh Task"));
     QCOMPARE(panel.scoreboardTable()->item(0, 5)->text(), QStringLiteral("2 tries"));
 }
 
@@ -212,7 +214,8 @@ void ShellTest::problemStore() {
     QVERIFY(tmp.isValid());
     const auto draft = [](const QString& key) {
         return problem_store::Draft{key, QStringLiteral("Square a number"), QStringLiteral("Print x squared."),
-                                    {{"7\n", "49\n"}}, 1};
+                                    {{"7\n", "49\n"}, {"8\n", "64\n"}}, 1,
+                                    QStringLiteral("0 <= x <= 100."), QStringLiteral("Multiply x by itself.")};
     };
     QVERIFY(problem_store::create(tmp.path(), draft("z-last")).isEmpty());
     QVERIFY(problem_store::create(tmp.path(), draft("b-start")).isEmpty());
@@ -221,6 +224,15 @@ void ShellTest::problemStore() {
     QFile answer(tmp.filePath("z-last/1.out"));
     QVERIFY(answer.open(QIODevice::ReadOnly));
     QCOMPARE(answer.readAll(), QByteArray("49\n"));
+    QFile statement(tmp.filePath("z-last/statement.txt"));
+    QVERIFY(statement.open(QIODevice::ReadOnly));
+    const auto content = statement.readAll();
+    QVERIFY(content.contains("**Constraints**\n0 <= x <= 100."));
+    QVERIFY(content.contains("**Example 1**\nInput\n7"));
+    QVERIFY(!content.contains("64"));
+    QFile guide(tmp.filePath("z-last/solution.txt"));
+    QVERIFY(guide.open(QIODevice::ReadOnly));
+    QCOMPARE(guide.readAll(), QByteArray("Multiply x by itself.\n"));
     FakeSupervisorLink sup(tmp.path());
     ContestController controller(sup, tmp.path());
     QCOMPARE(controller.problems().at(0).key, QStringLiteral("b-start"));
@@ -279,12 +291,23 @@ void ShellTest::submitStartsEmpty() {
     QVERIFY(!panel.submitButton()->isEnabled());
     team->setEditText(QStringLiteral("Team.one_2"));
     QVERIFY(panel.submitButton()->isEnabled());
+    auto* problem = panel.findChild<QComboBox*>("contestProblem");
+    QVERIFY(problem);
+    const int sumIndex = problem->findData(QStringLiteral("sum-01"));
+    QVERIFY(sumIndex >= 0);
+    problem->setCurrentIndex(sumIndex);
+    QCOMPARE(problem->currentText(), QStringLiteral("Sum 01"));
+    auto* statement = panel.findChild<QPlainTextEdit*>("contestStatement");
+    QVERIFY(statement);
+    QVERIFY(statement->toPlainText().contains(QStringLiteral("Constraints")));
+    QVERIFY(statement->toPlainText().contains(QStringLiteral("Example 3")));
     emit sup.serviceLine(ServiceRole::Contest, QByteArrayLiteral("CONTEST_TIME|3600000|3600000"));
     QVERIFY(!panel.submitButton()->isEnabled());
     emit sup.serviceLine(ServiceRole::Contest, QByteArrayLiteral("CONTEST_TIME|3600000|3900000"));
     QVERIFY(panel.submitButton()->isEnabled());
     panel.submitButton()->click();
     QCOMPARE(sup.sent.size(), 1);
+    QVERIFY(sup.sent.front().frame.startsWith(QLatin1String("SUBMIT|Team.one_2|sum-01|")));
     QVERIFY(panel.findChild<QPushButton*>("contestSubmissions")->isChecked());
 }
 

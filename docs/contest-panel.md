@@ -4,17 +4,21 @@ Start `sharunner-gui` with the path to a writable problems directory. The bundle
 
 ## Set the contest time
 
-Wait for the clock to show **Running**. Select **Contest length**. Enter minutes or add 5, 15 or 30 minutes.
+Wait for the clock to show **Running**. Select **Contest Length**. Enter minutes or add 5, 15 or 30 minutes.
 Select **Apply**. If the new length is at or below elapsed time, the contest ends.
 Extend the length beyond elapsed time to reopen submissions. Existing submissions keep their original time.
 
 ## Submit a solution
 
-1. Select a problem. Read its statement in the preview.
+1. Open **Code**. Select a problem. Read the statement, constraints and examples.
 2. Enter a team name or select a previous team. Use at most 64 letters, digits, dots, underscores or hyphens.
-3. Select C, C++ or Python. Enter source code or select **Open file…** to load it.
+3. Select C, C++ or Python. Enter your code or select **Open File**.
 4. Select **Submit**. Check **Submissions** for the verdict and cleanup status.
-5. Select a queued or running row, then select **Cancel selected** to stop it.
+5. Select a queued or running row. Select **Cancel Submission** to stop it.
+
+Drag the divider between the problem and the editor to adjust their widths.
+Open **Problems & Tests** and select **Solution** to read the guide for a bundled problem.
+Use an example as input in **Run Code**. Compare the result with the example output.
 
 Open **Standings** to view each team's rank, solved count and penalty. Green cells show solve time in minutes.
 Red cells show wrong attempts. New problem columns appear at the end.
@@ -27,9 +31,11 @@ Solves over time uses the contest minute recorded by the scorer. Each solved tea
 
 ## Add a problem
 
-Open **Problems** and select **New problem…**. Enter a unique key, title and statement.
+Open **Problems** and select **New Problem**. Enter a unique key, title and statement.
 Use letters, digits, dots, underscores or hyphens in the key. Start with a character other than a dot.
+Enter the input limits in **Constraints**. Select text in the statement and choose **Bold**.
 
-Add each test's input and expected output. Set the number of sample tests.
-The first tests, in order, are the samples. Select **Save**.
+Open **Tests**. Add each test's input and expected output. Set the number of sample tests.
+Put the samples first. The app adds them to the statement as examples.
+Open **Solution** to add an optional guide. Select **Save**.
 The app publishes the complete problem folder in one operation. Checker loads it on its first submission.

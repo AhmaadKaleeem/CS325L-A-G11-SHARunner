@@ -21,11 +21,11 @@ MainWindow::MainWindow(SupervisorLink& supervisor, ContestController& contestCon
                        ContestPanel* contestPanel, ProblemsPanel* problemsPanel,
                        RunCodePanel* runCodePanel, Theme* theme, QWidget* parent)
     : QMainWindow(parent), supervisor_(supervisor), contestController_(contestController) {
-    setWindowTitle(QStringLiteral("SHA Runner — Online Judge"));
+    setWindowTitle(QStringLiteral("SHA Runner"));
     resize(1200, 760);
 
     tabs_ = new QTabWidget(this);
-    tabs_->addTab(contestPanel, QStringLiteral("Contest && Scoreboard"));
+    tabs_->addTab(contestPanel, QStringLiteral("Contest"));
     tabs_->addTab(problemsPanel, QStringLiteral("Problems && Tests"));
     tabs_->addTab(runCodePanel, QStringLiteral("Run Code"));
 
