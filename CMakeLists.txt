@@ -33,6 +33,9 @@ set_tests_properties(signals PROPERTIES TIMEOUT 15)
 
 add_executable(resource_monitor_test tests/runner/resource_monitor_test.cpp)
 target_link_libraries(resource_monitor_test runner)
+foreach(target execute_test prepare_test signals_test resource_monitor_test)
+    target_compile_options(${target} PRIVATE -UNDEBUG)
+endforeach()
 add_test(NAME resource_monitor COMMAND resource_monitor_test)
 set_tests_properties(resource_monitor PROPERTIES TIMEOUT 10)
 
