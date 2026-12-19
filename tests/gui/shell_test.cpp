@@ -157,7 +157,7 @@ void ShellTest::scoreboardAndHistoryUpdate() {
 
     QVERIFY(!panel.submitButton()->isEnabled());
     emit sup.allReady();
-    QVERIFY(panel.submitButton()->isEnabled());
+    QVERIFY(!panel.submitButton()->isEnabled());
 
     QVERIFY(ctrl.submitCode(QStringLiteral("alice"), QStringLiteral("sum-01"),
                             QStringLiteral("cpp"), QStringLiteral("int main(){return 0;}\n")));

@@ -75,9 +75,14 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
-    ContestController contestController(supervisor);
+    ContestController contestController(supervisor, problemsDir, bins.durationMs);
     auto* contestPanel = new ContestPanel(contestController);
+    QObject::connect(&theme, &Theme::changed, contestPanel, &ContestPanel::setDark);
+    contestPanel->setDark(theme.dark());
     auto* problemsPanel = new ProblemsPanel(problemsDir);
+    QObject::connect(&contestController, &ContestController::problemsChanged, problemsPanel, [&contestController, problemsPanel] {
+        problemsPanel->appendProblems(contestController.problems());
+    });
 
     SupervisedRunnerLink runnerLink(supervisor);
     RunController runController(runnerLink);
