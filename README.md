@@ -4,7 +4,7 @@ A Linux desktop online judge for programming practice, automated code evaluation
 
 SHA Runner compiles and runs C, C++ and Python submissions under controlled limits, judges them against hidden test cases, and ranks contestants on a live scoreboard. It runs entirely on one machine. No server, account or network connection is needed.
 
-> **Status: working Linux desktop integration under verification.** This checkout contains the Runner, Checker, Contest and Qt shell. See the [G11 traceability table](docs/academic/requirements-traceability.md) and [test evidence](docs/testing.md) for coverage and open acceptance checks.
+Read the [user guide](USER_GUIDE.md) to build, start and use the app.
 
 ## What it does
 
@@ -75,11 +75,11 @@ One folder holds each module. Each folder has its own build file and tests.
 
 | Folder | Content | Owner | Build target | Test names (`ctest -R`) |
 |---|---|---|---|---|
-| `app/` | Qt main window, service supervisor, shell and integration tests | all | `sharunner-gui` | `shell`, `runner_checker`, `full_stack` |
+| `app/` | Qt main window, service supervisor, shell and integration tests. `sharunner-gui.pro` is the Qt project file | all | `sharunner-gui` | `shell`, `runner_checker`, `full_stack` |
 | `module1-242820/` | Member 1 (Ahmad Kaleem Bhatti): Compiler and Runner, Run Code panel | Ahmad | `sharunner-runner`, `sharunner-runcode` | `runner_`, `execute`, `prepare`, `signals`, `resource_monitor`, `runcode` |
 | `module2-242790/` | Member 2 (Haris Mobeen): Checker, Test Manager and the shared IPC library | Haris | `sharunner-checker`, `sha-compare`, `sharunner_ipc` | `compare`, `engine`, `service`, `panel`, `codec`, `framer` |
 | `module3-242835/` | Member 3 (Muhammad Sherbaz Zafar): Contest, Scoreboard and the Contest tab | Sherbaz | `sharunner-contest`, `sha-score` | `score`, `score_cli`, `contest_service`, `problem_set` |
-| `extra-feature/` | Group feature: Cancel and Clean Kill | all | part of the targets above | see its README |
+| `extra-feature/` | Group feature: Cancel and Clean Kill, with experiment EXP-04 in `exp04/` | all | part of the targets above | see its README |
 | `xv6/` | xv6-riscv source with the three system calls | all | `make qemu` | `python3 xv6/run_test.py xv6 3` |
 | `patches/` | `member1.patch`, `member2.patch`, `member3.patch`, `combined.patch` | all | none | see "xv6 patches" |
 | `graphs/` | Experiments EXP-01 to EXP-03: scripts, data and graphs | one per member | Python 3 scripts | `test_verify_results.py` in each folder |
@@ -144,8 +144,6 @@ Interfaces are shared between three modules, so a change to a message, state or 
 ```text
 python docs/contract-tests/verify.py --check-fixtures
 ```
-
-Read [AGENTS.md](AGENTS.md) for ownership, review rules and the tooling used on this repository.
 
 ## License
 
