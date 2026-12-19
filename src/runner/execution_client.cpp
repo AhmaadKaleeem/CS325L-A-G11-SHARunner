@@ -5,6 +5,7 @@
 #include "runner/resource_monitor.hpp"
 
 #include <fcntl.h>
+#include <signal.h>
 #include <poll.h>
 #include <spawn.h>
 #include <sys/socket.h>
@@ -15,7 +16,9 @@
 #include <cerrno>
 #include <chrono>
 #include <cstring>
+#include <optional>
 #include <string>
+#include <thread>
 #include <vector>
 
 using namespace std;
@@ -63,6 +66,23 @@ void send_command(int fd, char command) {
     if (sent != 1 && errno != EPIPE && errno != ECONNRESET) shutdown(fd, SHUT_WR);
 }
 
+// A host that ignores a stop command must not hold an execution slot for ever.
+constexpr chrono::seconds kHostStopGrace{5};
+
+// Waits for the host to exit. After the grace time it is killed, which also ends its PID namespace.
+bool reap_host(JobPool::Lane& lane, pid_t host, int* status) {
+    const auto give_up = chrono::steady_clock::now() + kHostStopGrace;
+    for (;;) {
+        const pid_t reaped = lane.wait_child(host, status, WNOHANG, nullptr);
+        if (reaped == host) return true;
+        if (reaped < 0) return false;
+        if (chrono::steady_clock::now() >= give_up) break;
+        this_thread::sleep_for(chrono::milliseconds(10));
+    }
+    kill(host, SIGKILL);
+    return lane.wait_child(host, status, 0, nullptr) == host;
+}
+
 }  // namespace
 
 RunResult execute_isolated(const RunSpec& spec, ResourceMonitor& monitor, JobPool::Lane& lane) {
@@ -90,25 +110,37 @@ RunResult execute_isolated(const RunSpec& spec, ResourceMonitor& monitor, JobPoo
     bool deadline_sent = false;
     bool completed = false;
     bool reset_seen = false;
+    // Set when the host was told to stop. It must answer before this time.
+    optional<chrono::steady_clock::time_point> stop_by;
+    const auto asked_to_stop = [&] { stop_by = chrono::steady_clock::now() + kHostStopGrace; };
     RunResult result = failed;
     try {
         while (!completed) {
             if (!cancel_sent && (lane.stopping() || lane.cancelled())) {
                 send_command(client.get(), 'C');
                 cancel_sent = true;
+                asked_to_stop();
             }
             if (!memory_sent && watching && monitor.over_memory(slot)) {
                 send_command(client.get(), 'M');
                 memory_sent = true;
+                asked_to_stop();
             }
             if (!memory_sent && !deadline_sent && watching && monitor.expired(slot)) {
                 send_command(client.get(), 'T');
                 deadline_sent = true;
+                asked_to_stop();
             }
 
             pollfd channels[]{{client.get(), POLLIN, 0}, {lane.fd(), POLLIN, 0},
                               {watching ? monitor.fd(slot) : -1, POLLIN, 0}};
-            const int ready = poll(channels, 3, -1);
+            int wait_ms = -1;
+            if (stop_by) {
+                const auto left = chrono::ceil<chrono::milliseconds>(*stop_by - chrono::steady_clock::now());
+                wait_ms = max(0, static_cast<int>(left.count()));
+            }
+            const int ready = poll(channels, 3, wait_ms);
+            if (ready == 0 && stop_by && chrono::steady_clock::now() >= *stop_by) break;  // host did not answer
             if (ready < 0 && errno == EINTR) continue;
             if (ready < 0 || ((channels[1].revents | channels[2].revents) & (POLLERR | POLLNVAL)) ||
                 (channels[0].revents & POLLNVAL)) break;
@@ -152,7 +184,7 @@ RunResult execute_isolated(const RunSpec& spec, ResourceMonitor& monitor, JobPoo
     }
     client.reset();
     int status = 0;
-    const bool reaped = lane.wait_child(supervisor, &status, 0, nullptr) == supervisor;
+    const bool reaped = reap_host(lane, supervisor, &status);
     if (!completed || !reaped || !WIFEXITED(status) || WEXITSTATUS(status) != 0) {
         result = failed;
         result.group_clean = !watching && reaped && WIFEXITED(status);
