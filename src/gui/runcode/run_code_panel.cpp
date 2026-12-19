@@ -7,7 +7,6 @@
 
 #include <QAccessible>
 #include <QComboBox>
-#include <QGraphicsOpacityEffect>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPlainTextEdit>
@@ -17,7 +16,6 @@
 #include <QSplitter>
 #include <QStyle>
 #include <QVBoxLayout>
-#include <QVariantAnimation>
 
 using namespace std;
 
@@ -39,8 +37,6 @@ QWidget* titled(const QString& title, QWidget* body) {
     layout->addWidget(body, 1);
     return box;
 }
-
-bool reducedMotion() { return qEnvironmentVariableIntValue("SHARUNNER_REDUCED_MOTION") != 0; }
 
 }  // namespace
 
@@ -69,54 +65,54 @@ void RunCodePanel::buildUi() {
     language_->addItem(QStringLiteral("C"), QStringLiteral("c"));
     language_->addItem(QStringLiteral("Python"), QStringLiteral("python"));
     language_->setAccessibleName(QStringLiteral("Language"));
-    run_ = new QPushButton(QStringLiteral("Run code"));
+    language_->setMinimumWidth(110);
+    auto* languageLabel = caption(QStringLiteral("&Language"), "heading");
+    languageLabel->setBuddy(language_);
+    run_ = new QPushButton(QStringLiteral("Run Code"));
     run_->setObjectName("run");
     run_->setToolTip(QStringLiteral("Run code (Ctrl+Enter)"));
     run_->setAccessibleName(QStringLiteral("Run code"));
-    cancel_ = new QPushButton(QStringLiteral("Cancel run"));
+    cancel_ = new QPushButton(QStringLiteral("Cancel Run"));
     cancel_->setObjectName("cancel");
     cancel_->setToolTip(QStringLiteral("Cancel run (Esc)"));
     cancel_->setAccessibleName(QStringLiteral("Cancel run"));
     cancel_->hide();
-    dot_ = new QLabel;
-    dot_->setFixedSize(8, 8);
-    dot_->setStyleSheet(QStringLiteral("background: #F150F2; border-radius: 4px;"));
-    dot_->hide();
     pill_ = new QLabel;
     pill_->setObjectName("statusPill");
     pill_->setAccessibleName(QStringLiteral("Status"));
     notice_ = new QLabel;
     notice_->setObjectName("notice");
+    bar->addWidget(languageLabel);
     bar->addWidget(language_);
     bar->addWidget(run_);
     bar->addWidget(cancel_);
     bar->addSpacing(12);
-    bar->addWidget(dot_);
     bar->addWidget(pill_);
     bar->addWidget(notice_, 1);
     root->addWidget(toolbar);
 
     editor_ = new CodeEditor;
+    editor_->setObjectName("runSource");
     highlighter_ = new SyntaxHighlighter(editor_->document());
     errors_ = new QPlainTextEdit;
     errors_->setReadOnly(true);
     errors_->setAccessibleName(QStringLiteral("Compile errors"));
     errors_->setPlaceholderText(QStringLiteral("No compile errors."));
-    errorsBox_ = titled(QStringLiteral("Compile errors"), errors_);
+    errorsBox_ = titled(QStringLiteral("Compiler Errors"), errors_);
     errorsBox_->hide();
 
     auto* left = new QSplitter(Qt::Vertical);
-    left->addWidget(titled(QStringLiteral("Source code"), editor_));
+    left->addWidget(titled(QStringLiteral("Source Code"), editor_));
     left->addWidget(errorsBox_);
     left->setStretchFactor(0, 3);
 
     input_ = new QPlainTextEdit;
     input_->setAccessibleName(QStringLiteral("Custom input"));
-    input_->setPlaceholderText(QStringLiteral("Type what your program reads. Leave empty if none."));
+    input_->setPlaceholderText(QStringLiteral("Optional program input"));
     output_ = new QPlainTextEdit;
     output_->setReadOnly(true);
     output_->setAccessibleName(QStringLiteral("Program output"));
-    output_->setPlaceholderText(QStringLiteral("No output yet. Run your code to see the result here."));
+    output_->setPlaceholderText(QStringLiteral("No output yet"));
     message_ = new QLabel;
     message_->setWordWrap(true);
     message_->setAccessibleName(QStringLiteral("Result message"));
@@ -135,37 +131,28 @@ void RunCodePanel::buildUi() {
     outputLayout->addWidget(message_);
     auto* metrics = new QHBoxLayout;
     metrics->setSpacing(8);
-    metrics->addWidget(caption(QStringLiteral("CPU time (ms)"), "metricName"));
+    metrics->addWidget(caption(QStringLiteral("CPU Time (ms)"), "metricName"));
     metrics->addWidget(cpu_);
     metrics->addSpacing(20);
-    metrics->addWidget(caption(QStringLiteral("Peak memory (KB)"), "metricName"));
+    metrics->addWidget(caption(QStringLiteral("Peak Memory (KB)"), "metricName"));
     metrics->addWidget(memory_);
     metrics->addStretch(1);
     outputLayout->addLayout(metrics);
 
     right_ = new QSplitter(Qt::Vertical);
     right_->addWidget(titled(QStringLiteral("Input"), input_));
-    right_->addWidget(titled(QStringLiteral("Program output"), outputBody));
+    right_->addWidget(titled(QStringLiteral("Program Output"), outputBody));
     right_->setStretchFactor(0, 38);
     right_->setStretchFactor(1, 62);
 
     outer_ = new QSplitter(Qt::Horizontal);
     outer_->addWidget(left);
     outer_->addWidget(right_);
-    outer_->setStretchFactor(0, 62);
-    outer_->setStretchFactor(1, 38);
+    outer_->setChildrenCollapsible(false);
+    outer_->setHandleWidth(7);
+    outer_->setSizes({680, 320});
     outer_->setContentsMargins(12, 12, 12, 12);
     root->addWidget(outer_, 1);
-
-    pulse_ = new QVariantAnimation(this);
-    auto* effect = new QGraphicsOpacityEffect(dot_);
-    dot_->setGraphicsEffect(effect);
-    pulse_->setStartValue(1.0);
-    pulse_->setKeyValueAt(0.5, 0.382);
-    pulse_->setEndValue(1.0);
-    pulse_->setDuration(1000);
-    pulse_->setLoopCount(-1);
-    connect(pulse_, &QVariantAnimation::valueChanged, this, [effect](const QVariant& v) { effect->setOpacity(v.toDouble()); });
 
     connect(run_, &QPushButton::clicked, this, &RunCodePanel::requestRun);
     connect(cancel_, &QPushButton::clicked, &controller_, &RunController::cancel);
@@ -247,12 +234,9 @@ void RunCodePanel::onState(RunState state) {
     editor_->setReadOnly(busy);
     input_->setReadOnly(busy);
     cancel_->setEnabled(working);
-    cancel_->setText(state == RunState::Terminating ? QStringLiteral("Stopping…") : QStringLiteral("Cancel run"));
+    cancel_->setText(state == RunState::Terminating ? QStringLiteral("Stopping") : QStringLiteral("Cancel Run"));
     cancel_->setVisible(busy);
     updateRunEnabled();
-    dot_->setVisible(working);
-    if (working && !reducedMotion()) pulse_->start();
-    else pulse_->stop();
     // Clear the old result when the run starts. The move from Compiling to Running keeps the empty panel.
     if (state == RunState::Compiling) {
         output_->clear();

@@ -10,7 +10,6 @@ class QPlainTextEdit;
 class QPropertyAnimation;
 class QPushButton;
 class QSplitter;
-class QVariantAnimation;
 class RunController;
 class SyntaxHighlighter;
 
@@ -49,14 +48,12 @@ private:
     QPushButton* run_ = nullptr;
     QPushButton* cancel_ = nullptr;
     QLabel* pill_ = nullptr;
-    QLabel* dot_ = nullptr;
     QLabel* message_ = nullptr;
     QLabel* notice_ = nullptr;
     QLabel* cpu_ = nullptr;
     QLabel* memory_ = nullptr;
     QSplitter* outer_ = nullptr;
     QSplitter* right_ = nullptr;
-    QVariantAnimation* pulse_ = nullptr;
     int timeLimitMs_ = 1000;
     int memoryLimitKb_ = 262144;
     RunState state_ = RunState::Idle;
