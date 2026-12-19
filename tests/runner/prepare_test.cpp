@@ -100,14 +100,14 @@ int main() {
     const string source = write_source("print(1)");
     for (const char* bad : {"../x", "0123456789abcdef0123456789abcde", "0123456789ABCDEF0123456789abcdef",
                             "0123456789abcdef/123456789abcdef", ""}) {
-        Prepared p = prepare(bad, "python", source);
+        Prepared p = prepare(bad, "python", source, tmp);
         assert(!p.ok && p.internal_error && p.dir.empty());
     }
-    assert(prepare(new_id(), "java", source).internal_error);
+    assert(prepare(new_id(), "java", source, tmp).internal_error);
     assert(symlink("/etc/hostname", (tmp + "/link").c_str()) == 0);
     assert(mkfifo((tmp + "/fifo").c_str(), 0600) == 0);
     for (const char* bad : {"/missing", "/link", "/fifo"}) {
-        Prepared p = prepare(new_id(), "python", tmp + bad);
+        Prepared p = prepare(new_id(), "python", tmp + bad, tmp);
         assert(!p.ok && p.internal_error);
         fs::remove_all(p.dir);  // the workspace exists, so the caller removes it
     }
