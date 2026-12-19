@@ -1,0 +1,14 @@
+Count the primes
+
+Read n. Print how many prime numbers are less than or equal to n.
+A solution that tests every number one by one is too slow for the large tests.
+
+Limits: 1 <= n <= 5000000.
+
+Sample input:
+1
+
+Sample output:
+0
+
+Test 1 is a sample. The others are hidden.

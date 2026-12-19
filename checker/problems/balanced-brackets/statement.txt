@@ -1,0 +1,14 @@
+Balanced brackets
+
+Read one line made of the characters ( ) [ ] { }.
+Print YES if every bracket closes in the right order. Print NO if it does not.
+
+Limits: The line has 2 to 10000 characters.
+
+Sample input:
+()
+
+Sample output:
+YES
+
+Test 1 is a sample. The others are hidden.

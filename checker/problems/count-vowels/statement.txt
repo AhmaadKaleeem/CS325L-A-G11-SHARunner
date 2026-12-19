@@ -1,0 +1,14 @@
+Count the vowels
+
+Read one line of text. Print how many of its letters are vowels (a, e, i, o, u).
+Upper case and lower case letters both count.
+
+Limits: The line has 1 to 5000 characters: letters and spaces.
+
+Sample input:
+hello
+
+Sample output:
+2
+
+Test 1 is a sample. The others are hidden.

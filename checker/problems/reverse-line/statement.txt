@@ -1,0 +1,13 @@
+Reverse a line
+
+Read one line of text and print it with the characters in reverse order.
+
+Limits: The line has 1 to 5000 characters: letters, digits and spaces.
+
+Sample input:
+hello
+
+Sample output:
+olleh
+
+Test 1 is a sample. The others are hidden.

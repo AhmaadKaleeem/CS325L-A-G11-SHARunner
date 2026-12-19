@@ -91,6 +91,8 @@ if(BUILD_TESTING)
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/runner_checker_test.py"
         $<TARGET_FILE:sharunner-runner> $<TARGET_FILE:sharunner-checker> $<TARGET_FILE:sha-compare>)
     set_tests_properties(runner_checker PROPERTIES TIMEOUT 180 RESOURCE_LOCK sharunner)
+    add_test(NAME problem_set COMMAND Python3::Interpreter
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/problem_set.py" --check)
     set(full_stack_gui_arg "")
 endif()
 
