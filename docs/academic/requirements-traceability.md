@@ -27,7 +27,7 @@ Requirement IDs identify academic coverage. See the linked test or experiment fo
 | G11-S-M4 | §3 p. 2. Intake and standings threads, two-page guard | Sherbaz | [Scope](module-scope.md), `contest/src/service.c` (`pthread_attr_setguardsize`), TSan clean |
 | G11-S-M5 | §3 p. 2. board_pending semaphore and submissions/standings mutex | Sherbaz | [Scope](module-scope.md), `contest/src/service.c`, `contest_service`, CT-03, CT-12 |
 | G11-S-M6 | §3 p. 2. Priority+Aging vs SJF, burst and waiting metrics | Sherbaz | [EXP-03](../../experiments/exp03/README.md), `verify_results.py`, DEC-09 |
-| G11-S-M7 | §3 p. 2. Timer, participants, history, solved/penalty/rank | Sherbaz | `src/gui/shell/`, `shell` Qt Test, `full_stack_test.py`, AT-07, AT-08, CT-12 |
+| G11-S-M7 | §3 p. 2. Timer, participants, history, solved/penalty/rank | Sherbaz | `shell`, `full_stack`, AT-07, AT-08, CT-12, `DURATION` in `contest_service` |
 | G11-XV6 | §§3, 6 pp. 2–3. Three syscall names, kernel mechanisms, shared ABI | All | [xv6](xv6.md), AT-03, AT-06, AT-09 |
 | G11-CANCEL | §§5–6 p. 3. Cancel queued/running, TERM→500 ms→KILL, UI and TLE path | All | [Process management](../process-management.md), CT-05–CT-07, CT-13, EXP-04, AT-02 |
 | G11-IE | §§4, 6 pp. 2–3. IE on Runner failure and Interrupted on Checker death | All | ADR-001, CT-08, CT-09, AT-05, AT-11 |

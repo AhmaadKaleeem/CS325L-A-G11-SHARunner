@@ -25,6 +25,7 @@ Runner control on stdin and stdout (only when stdin is a pipe): `CANCEL|id|reque
 - Proposed ranges: a frame is at most 4095 bytes including LF. `EXIT:n` takes 0–255 and `SIG:n` takes 1–64. Integers are unsigned 32-bit.
 - Proposed path alphabet: `A–Z a–z 0–9 . _ - /`, under `/tmp/sharunner/`, with no empty, `.` or `..` segment. `src_path` sits in `stage/<id>/`, `bin_path`, `out_path` and diagnostics in `run/<id>/`, and judged `in_path` in `tests/`. Custom-run source and input roots are not yet fixed.
 - Pass artifacts by the allowed paths in [integration](integration-contracts.md). Keep source, test bytes and program output off FIFO messages. A partial record is invalid when its session ends.
+- Use 1 to 64 letters, digits, dots, underscores or hyphens for a team name. Start a problem key without a dot.
 
 ## GUI and QProcess control
 
@@ -39,6 +40,7 @@ This proposed interface uses LF-delimited frames on QProcess stdin (commands) an
 | Contest → GUI | `SUB_STATUS\|id\|team\|problem\|lang\|state\|verdict\|passed/total` | Proposed (DEC-15). Report submission state and verdict to the history table |
 | Contest → GUI | `SCORE_ROW\|rank\|team\|solved\|penalty\|last_ac_ms\|probs`, `SCORE_END\|count` | Proposed (DEC-15). Publish updated standings rows from `sha-score` |
 | Contest → GUI | `CONTEST_TIME\|elapsed_ms\|duration_ms` | Proposed (DEC-15). Report contest clock progress on `SIGALRM` ticks |
+| GUI → Contest | `DURATION\|session\|ms` | Set the contest length. Contest sends `CONTEST_TIME` at once. Resume admission when the length exceeds elapsed time |
 | GUI → Contest | `CANCEL\|id\|request` | Request judged submission cancellation |
 | GUI → Runner | `CANCEL\|id\|request`, `CUSTOM\|id\|lang\|src_path\|in_path\|tl_ms\|ml_kb` | Direct custom run control; relayed judged cancellation only after Contest accepts |
 | GUI → Checker | `CANCEL\|id\|request` | Suppress future scheduling, comparison and verdicts |

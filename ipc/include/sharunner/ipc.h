@@ -36,7 +36,7 @@ typedef enum {
     IPC_READY, IPC_STOPPED, IPC_SERVICE_DOWN, IPC_START, IPC_CANCEL,
     IPC_CUSTOM, IPC_CANCEL_ACK, IPC_CLEANUP, IPC_CUSTOM_RESULT,
     IPC_CUSTOM_CE, IPC_QUEUE_STATUS, IPC_RELEASE, IPC_EVAL, IPC_TEST_DONE,
-    IPC_CUSTOM_COMPILED, IPC_SUBMIT,
+    IPC_CUSTOM_COMPILED, IPC_SUBMIT, IPC_DURATION,
     IPC_OP_COUNT
 } ipc_op;
 
@@ -55,12 +55,13 @@ enum { IPC_EXIT_CODE, IPC_EXIT_SIGNAL, IPC_EXIT_TLE, IPC_EXIT_MLE, IPC_EXIT_IE, 
  *   SUB: id lang path tl_ms ml_kb           COMPILED: id compile path
  *   RES: id test exit_* ms kb path          RUN: id test path
  *   VERDICT: id verdict passed total        LIMIT: id test limit
- *   READY, STOPPED, START: session          SERVICE_DOWN: session role reason
+ *   READY, STOPPED, START: session         SERVICE_DOWN: session role reason
  *   CANCEL: id request                      CUSTOM: id lang path path2 tl_ms ml_kb
  *   CANCEL_ACK: id request ack              CLEANUP: id test cleanup reaped remaining
  *   CUSTOM_RESULT: id exit_* ms kb path     CUSTOM_CE: id path
  *   QUEUE_STATUS: pending active            RELEASE: id
- *   EVAL: id key total                      TEST: id test verdict line path */
+ *   EVAL: id key total                      TEST: id test verdict line path
+ *   DURATION: session ms */
 typedef struct {
     ipc_op op;
     char id[IPC_TOKEN_LEN + 1];

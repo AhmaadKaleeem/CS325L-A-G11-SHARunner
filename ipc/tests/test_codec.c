@@ -46,6 +46,8 @@ static const struct { ipc_channel ch; const char *line; } valid[] = {
     {IPC_CHECKER_TO_GUI, "RELEASE|" A},
     {IPC_GUI_TO_RUNNER, "RELEASE|" A},
     {IPC_GUI_TO_CONTEST, "SUBMIT|alice|sum-01|cpp|/tmp/sol.cpp"},
+    {IPC_GUI_TO_CONTEST, "SUBMIT|.team_1|sum-01|c|/tmp/sol.c"},
+    {IPC_GUI_TO_CONTEST, "DURATION|" B "|5400000"},
 };
 
 static const struct { ipc_channel ch; const char *line; ipc_err err; } invalid[] = {
@@ -84,6 +86,10 @@ static const struct { ipc_channel ch; const char *line; ipc_err err; } invalid[]
     {IPC_GUI_TO_CHECKER, "SERVICE_DOWN|" B "|gui|exit", IPC_ERR_VALUE},
     {IPC_GUI_TO_CONTEST, "SUBMIT|alice|sum-01|cpp|/tmp/../sol.cpp", IPC_ERR_PATH},
     {IPC_GUI_TO_CONTEST, "SUBMIT||sum-01|cpp|/tmp/sol.cpp", IPC_ERR_VALUE},
+    {IPC_GUI_TO_CONTEST, "SUBMIT|alice|.draft|c|/tmp/sol.c", IPC_ERR_VALUE},
+    {IPC_GUI_TO_CONTEST, "DURATION|" B "|-5", IPC_ERR_VALUE},
+    {IPC_GUI_TO_CONTEST, "DURATION|" B, IPC_ERR_FIELDS},
+    {IPC_CONTEST_TO_GUI, "DURATION|" B "|60000", IPC_ERR_CHANNEL},
 };
 
 int main(void) {

@@ -711,6 +711,20 @@ static void on_gui_line(void *ctx, ipc_err err, const char *line, size_t len)
         return;
     }
 
+    if (m.op == IPC_DURATION) {
+        if (strcmp(m.session, session) != 0 || m.ms == 0)
+            return;
+        pthread_mutex_lock(&board_lock);
+        duration_ms = m.ms;
+        int started = contest_started && !stopping;
+        uint64_t elapsed = started ? (mono_ms() - contest_start_ms) : 0;
+        pthread_mutex_unlock(&board_lock);
+        char frame[128];
+        snprintf(frame, sizeof(frame), "CONTEST_TIME|%" PRIu64 "|%" PRIu64 "\n", elapsed, (uint64_t)m.ms);
+        send_gui_now(io, frame);
+        return;
+    }
+
     if (m.op == IPC_SUBMIT) {
         uint64_t now = mono_ms();
         char id[IPC_TOKEN_LEN + 1];

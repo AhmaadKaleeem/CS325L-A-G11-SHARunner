@@ -43,3 +43,9 @@ Each mock exposes the same boundary as the corresponding service. [Contract case
 | Helper fakes | Program stdin, comparator paths/mode, or scorer replay events | Bounded stdout/stderr, comparison result/diff or scoreboard rows. Can exit or delay under script control |
 
 The harness controls progression using events and a fake clock for deterministic tests. Reserve real signals and timers for the Linux acceptance tier. Exact helper and UI status payload approvals are tracked in DEC-15.
+
+## Contest length
+
+Send `DURATION|session|ms` to Contest. Use a positive length in milliseconds.
+Contest sends `CONTEST_TIME` with the elapsed time and new length as soon as it accepts the update.
+Admission resumes if the new length exceeds elapsed time. Keep existing submission times and standings.

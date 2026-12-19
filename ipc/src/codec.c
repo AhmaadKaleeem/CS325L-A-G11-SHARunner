@@ -44,6 +44,7 @@ static const struct {
     [IPC_EVAL] = {"EVAL", ON(CHECKER_TO_GUI), {F_ID, F_KEY, F_TOTAL}},
     [IPC_TEST_DONE] = {"TEST", ON(CHECKER_TO_GUI), {F_ID, F_TEST, F_VERDICT, F_LINE, F_OUT}},
     [IPC_SUBMIT] = {"SUBMIT", ON(GUI_TO_CONTEST), {F_TEAM, F_KEY, F_LANG, F_ANYPATH}},
+    [IPC_DURATION] = {"DURATION", ON(GUI_TO_CONTEST), {F_SESSION, F_MS}},
 };
 
 static const char *const LANGS[] = {"c", "cpp", "python", 0};
@@ -208,7 +209,7 @@ static ipc_err read_field(field f, text t, ipc_channel ch, ipc_msg *m) {
     }
     case F_KEY: case F_TEAM: {
         char *dst = (f == F_TEAM) ? m->team : m->key;
-        if (t.n == 0 || t.n > IPC_KEY_LEN || t.s[0] == '.') return IPC_ERR_VALUE;
+        if (t.n == 0 || t.n > IPC_KEY_LEN || (f == F_KEY && t.s[0] == '.')) return IPC_ERR_VALUE;
         for (i = 0; i < (int)t.n; i++) {
             char c = t.s[i];
             if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
