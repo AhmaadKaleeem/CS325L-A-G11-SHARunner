@@ -1,275 +1,692 @@
 #include "gui/shell/contest_panel.hpp"
 
+#include "gui/runcode/code_editor.hpp"
+#include "gui/runcode/syntax_highlighter.hpp"
+#include "gui/runcode/theme.hpp"
 #include "gui/shell/contest_controller.hpp"
 
+#include <QButtonGroup>
 #include <QComboBox>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QDoubleSpinBox>
+#include <QFile>
 #include <QFileDialog>
-#include <QHBoxLayout>
+#include <QFormLayout>
+#include <QFrame>
 #include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
-#include <QPlainTextEdit>
+#include <QListWidget>
+#include <QPainter>
+#include <QPalette>
+#include <QProgressBar>
 #include <QPushButton>
+#include <QSettings>
+#include <QSpinBox>
 #include <QSplitter>
+#include <QStackedWidget>
 #include <QStyle>
+#include <QStyledItemDelegate>
 #include <QTableWidget>
 #include <QVBoxLayout>
+
+#include <algorithm>
+#include <cmath>
+#include <initializer_list>
+#include <utility>
 
 using namespace std;
 
 namespace {
 
-QString formatMmSs(qulonglong ms) {
-    const qulonglong secs = ms / 1000ULL;
-    const qulonglong mins = secs / 60ULL;
-    const qulonglong rem = secs % 60ULL;
-    return QStringLiteral("%1:%2")
-        .arg(mins, 2, 10, QLatin1Char('0'))
-        .arg(rem, 2, 10, QLatin1Char('0'));
+constexpr qint64 minuteMs = 60000;
+constexpr qint64 sourceLimit = 1024 * 1024;
+
+void setTone(QWidget* widget, const char* name, const QVariant& value) {
+    if (widget->property(name) == value) return;
+    widget->setProperty(name, value);
+    widget->style()->unpolish(widget);
+    widget->style()->polish(widget);
 }
 
-}  // namespace
+QFrame* card(QWidget* parent) {
+    auto* frame = new QFrame(parent);
+    frame->setObjectName("contestCard");
+    return frame;
+}
+
+QLabel* label(QWidget* parent, const QString& text, const char* name = nullptr) {
+    auto* result = new QLabel(text, parent);
+    result->setTextFormat(Qt::PlainText);
+    if (name) result->setObjectName(QLatin1String(name));
+    return result;
+}
+
+using Segment = pair<const char*, const char*>;
+
+QHBoxLayout* segments(QWidget* parent, QButtonGroup* group, initializer_list<Segment> choices) {
+    auto* layout = new QHBoxLayout;
+    layout->setSpacing(4);
+    int index = 0;
+    for (const auto& choice : choices) {
+        auto* button = new QPushButton(QLatin1String(choice.first), parent);
+        button->setCheckable(true);
+        button->setProperty("segment", true);
+        if (choice.second) button->setObjectName(QLatin1String(choice.second));
+        group->addButton(button, index++);
+        button->setChecked(index == 1);
+        layout->addWidget(button);
+    }
+    return layout;
+}
+
+QTableWidget* table(QWidget* parent, const QStringList& headings, const QString& name) {
+    auto* result = new QTableWidget(0, headings.size(), parent);
+    result->setHorizontalHeaderLabels(headings);
+    result->setAccessibleName(name);
+    result->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    result->setSelectionBehavior(QAbstractItemView::SelectRows);
+    result->setSelectionMode(QAbstractItemView::SingleSelection);
+    result->setAlternatingRowColors(true);
+    result->verticalHeader()->hide();
+    result->verticalHeader()->setDefaultSectionSize(30);
+    result->horizontalHeader()->setDefaultSectionSize(80);
+    result->horizontalHeader()->setMinimumSectionSize(42);
+    return result;
+}
+
+class PillDelegate final : public QStyledItemDelegate {
+public:
+    PillDelegate(const bool& dark, QObject* parent) : QStyledItemDelegate(parent), dark_(dark) {}
+
+    void paint(QPainter* painter, const QStyleOptionViewItem& option, const QModelIndex& index) const override {
+        const QString tone = index.data(Qt::UserRole).toString();
+        if (tone.isEmpty()) {
+            QStyledItemDelegate::paint(painter, option, index);
+            return;
+        }
+        QStyleOptionViewItem background(option);
+        initStyleOption(&background, index);
+        const auto* style = option.widget->style();
+        background.text.clear();
+        style->drawControl(QStyle::CE_ItemViewItem, &background, painter, background.widget);
+        const QString text = option.fontMetrics.elidedText(index.data().toString(), Qt::ElideRight,
+                                                           max(0, option.rect.width() - 18));
+        const int width = option.fontMetrics.horizontalAdvance(text) + 14;
+        const QRect chip(option.rect.center().x() - width / 2, option.rect.center().y() - 10, width, 21);
+        QColor bg, fg;
+        theme::pill(dark_, tone, &bg, &fg);
+        painter->save();
+        painter->setRenderHint(QPainter::Antialiasing);
+        painter->setPen(Qt::NoPen);
+        painter->setBrush(bg);
+        painter->drawRoundedRect(chip, 7, 7);
+        painter->setPen(fg);
+        painter->drawText(chip, Qt::AlignCenter, text);
+        painter->restore();
+    }
+
+private:
+    const bool& dark_;
+};
+
+void cell(QTableWidget* target, int row, int col, const QString& text, const QString& tone = {}) {
+    auto* item = new QTableWidgetItem(text);
+    if (!tone.isEmpty()) item->setData(Qt::UserRole, tone);
+    item->setToolTip(text);
+    target->setItem(row, col, item);
+}
+
+QString formatTime(qint64 ms) {
+    const qint64 seconds = (ms + 999) / 1000;
+    return QStringLiteral("%1:%2").arg(seconds / 60, 2, 10, QLatin1Char('0'))
+                                  .arg(seconds % 60, 2, 10, QLatin1Char('0'));
+}
+
+QString teamName(const QComboBox* team) {
+    return team->currentText().trimmed();
+}
+
+}
 
 ContestPanel::ContestPanel(ContestController& controller, QWidget* parent)
     : QWidget(parent), controller_(controller) {
-    buildUi();
-    connect(&controller_, &ContestController::readyChanged, this, [this](bool ready) {
-        submitBtn_->setEnabled(ready);
-        status_->setProperty("tone", ready ? QStringLiteral("finished") : QStringLiteral("ready"));
-        status_->style()->unpolish(status_);
-        status_->style()->polish(status_);
-    });
-    connect(&controller_, &ContestController::standingsChanged, this,
-            &ContestPanel::refreshStandings);
-    connect(&controller_, &ContestController::submissionsChanged, this,
-            &ContestPanel::refreshHistory);
-    connect(&controller_, &ContestController::timerChanged, this,
-            [this](qulonglong elapsed, qulonglong duration) {
-                timer_->setText(QStringLiteral("%1 / %2")
-                                    .arg(formatMmSs(elapsed), formatMmSs(duration)));
-            });
-    connect(&controller_, &ContestController::statusMessage, this,
-            [this](const QString& msg) {
-                status_->setText(msg);
-                const QString tone = msg.contains(QLatin1String("down"))
-                                         ? QStringLiteral("runtime_error")
-                                         : (controller_.isReady() ? QStringLiteral("finished")
-                                                                  : QStringLiteral("outline"));
-                status_->setProperty("tone", tone);
-                status_->style()->unpolish(status_);
-                status_->style()->polish(status_);
-            });
-}
-
-void ContestPanel::setProblems(const QStringList& keys) {
-    problem_->clear();
-    problem_->addItems(keys);
-}
-
-void ContestPanel::buildUi() {
     auto* root = new QVBoxLayout(this);
     root->setContentsMargins(12, 12, 12, 12);
-    root->setSpacing(8);
-
-    // Header bar: contest timer, status pill, submission inputs (44 px toolbar, 28 px controls).
-    auto* bar = new QWidget(this);
-    bar->setObjectName(QStringLiteral("toolbar"));
-    bar->setMinimumHeight(44);
-    auto* barLayout = new QHBoxLayout(bar);
-    barLayout->setContentsMargins(12, 8, 12, 8);
-    barLayout->setSpacing(8);
-
-    timer_ = new QLabel(QStringLiteral("00:00 / 60:00"), bar);
-    timer_->setObjectName(QStringLiteral("metricValue"));
-    timer_->setAccessibleName(QStringLiteral("Contest timer"));
-    status_ = new QLabel(QStringLiteral("Starting…"), bar);
-    status_->setObjectName(QStringLiteral("statusPill"));
-    status_->setProperty("tone", QStringLiteral("ready"));
-    status_->setAccessibleName(QStringLiteral("Contest status"));
-
-    team_ = new QLineEdit(QStringLiteral("team-1"), bar);
-    team_->setAccessibleName(QStringLiteral("Team"));
-    team_->setPlaceholderText(QStringLiteral("Team"));
-    team_->setMaximumWidth(140);
-    team_->setMinimumHeight(28);
-
-    problem_ = new QComboBox(bar);
-    problem_->setAccessibleName(QStringLiteral("Problem"));
-    problem_->setEditable(true);
-    problem_->addItem(QStringLiteral("sum-01"));
-    problem_->setMinimumHeight(28);
-
-    lang_ = new QComboBox(bar);
-    lang_->setAccessibleName(QStringLiteral("Language"));
-    lang_->addItem(QStringLiteral("C++"), QStringLiteral("cpp"));
-    lang_->addItem(QStringLiteral("C"), QStringLiteral("c"));
-    lang_->addItem(QStringLiteral("Python"), QStringLiteral("python"));
-    lang_->setMinimumHeight(28);
-
-    browseBtn_ = new QPushButton(QStringLiteral("Submit file…"), bar);
-    browseBtn_->setAccessibleName(QStringLiteral("Submit file"));
-    browseBtn_->setMinimumHeight(28);
-    submitBtn_ = new QPushButton(QStringLiteral("Submit code"), bar);
-    submitBtn_->setObjectName(QStringLiteral("run"));
-    submitBtn_->setAccessibleName(QStringLiteral("Submit code"));
-    submitBtn_->setMinimumHeight(28);
-    submitBtn_->setEnabled(controller_.isReady());
-
-    cancelBtn_ = new QPushButton(QStringLiteral("Cancel selected"), bar);
-    cancelBtn_->setObjectName(QStringLiteral("cancel"));
-    cancelBtn_->setAccessibleName(QStringLiteral("Cancel selected"));
-    cancelBtn_->setMinimumHeight(28);
-    cancelBtn_->setEnabled(false);
-
-    auto* teamLbl = new QLabel(QStringLiteral("Team"), bar);
-    teamLbl->setObjectName(QStringLiteral("caption"));
-    auto* probLbl = new QLabel(QStringLiteral("Problem"), bar);
-    probLbl->setObjectName(QStringLiteral("caption"));
-
-    barLayout->addWidget(timer_);
-    barLayout->addWidget(status_);
-    barLayout->addStretch(1);
-    barLayout->addWidget(teamLbl);
-    barLayout->addWidget(team_);
-    barLayout->addWidget(probLbl);
-    barLayout->addWidget(problem_);
-    barLayout->addWidget(lang_);
-    barLayout->addWidget(browseBtn_);
-    barLayout->addWidget(submitBtn_);
-    barLayout->addWidget(cancelBtn_);
-    root->addWidget(bar);
+    root->setSpacing(10);
+    root->addWidget(buildClock());
 
     auto* split = new QSplitter(Qt::Horizontal, this);
-
-    // Left: Scoreboard + compact source box below it.
-    auto* leftBox = new QWidget(split);
-    auto* leftLayout = new QVBoxLayout(leftBox);
-    leftLayout->setContentsMargins(0, 0, 0, 0);
-    leftLayout->setSpacing(6);
-
-    auto* scoreHeading = new QLabel(QStringLiteral("Scoreboard"), leftBox);
-    scoreHeading->setObjectName(QStringLiteral("heading"));
-    scoreboard_ = new QTableWidget(0, 5, leftBox);
-    scoreboard_->setAlternatingRowColors(true);
-    scoreboard_->verticalHeader()->setVisible(false);
-    scoreboard_->setAccessibleName(QStringLiteral("Scoreboard"));
-    scoreboard_->setHorizontalHeaderLabels(
-        {QStringLiteral("Rank"), QStringLiteral("Team"), QStringLiteral("Solved"),
-         QStringLiteral("Penalty"), QStringLiteral("Problems")});
-    scoreboard_->horizontalHeader()->setStretchLastSection(true);
-    scoreboard_->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    scoreboard_->setSelectionBehavior(QAbstractItemView::SelectRows);
-
-    auto* srcHeading = new QLabel(QStringLiteral("Quick submission source"), leftBox);
-    srcHeading->setObjectName(QStringLiteral("heading"));
-    source_ = new QPlainTextEdit(leftBox);
-    source_->setAccessibleName(QStringLiteral("Submission source"));
-    source_->setPlaceholderText(QStringLiteral("Paste solution source here or click Submit file…"));
-    source_->setMaximumHeight(160);
-
-    leftLayout->addWidget(scoreHeading);
-    leftLayout->addWidget(scoreboard_, 1);
-    leftLayout->addWidget(srcHeading);
-    leftLayout->addWidget(source_);
-
-    // Right: Submission history.
-    auto* rightBox = new QWidget(split);
-    auto* rightLayout = new QVBoxLayout(rightBox);
-    rightLayout->setContentsMargins(0, 0, 0, 0);
-    rightLayout->setSpacing(6);
-
-    auto* histHeading = new QLabel(QStringLiteral("Submission history"), rightBox);
-    histHeading->setObjectName(QStringLiteral("heading"));
-    history_ = new QTableWidget(0, 7, rightBox);
-    history_->setAlternatingRowColors(true);
-    history_->verticalHeader()->setVisible(false);
-    history_->setAccessibleName(QStringLiteral("Submission history"));
-    history_->setHorizontalHeaderLabels(
-        {QStringLiteral("ID"), QStringLiteral("Team"), QStringLiteral("Problem"),
-         QStringLiteral("Lang"), QStringLiteral("State"), QStringLiteral("Verdict"),
-         QStringLiteral("Cleanup")});
-    history_->horizontalHeader()->setStretchLastSection(true);
-    history_->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    history_->setSelectionBehavior(QAbstractItemView::SelectRows);
-    history_->setSelectionMode(QAbstractItemView::SingleSelection);
-
-    rightLayout->addWidget(histHeading);
-    rightLayout->addWidget(history_, 1);
-
-    split->setStretchFactor(0, 3);
-    split->setStretchFactor(1, 2);
+    split->setChildrenCollapsible(false);
+    split->addWidget(buildSubmission());
+    split->addWidget(buildResults());
+    split->setStretchFactor(0, 4);
+    split->setStretchFactor(1, 5);
     root->addWidget(split, 1);
 
+    connect(&controller_, &ContestController::readyChanged, this, &ContestPanel::updateClock);
+    connect(&controller_, &ContestController::timerChanged, this, &ContestPanel::updateClock);
+    connect(&controller_, &ContestController::problemsChanged, this, &ContestPanel::refreshProblems);
+    connect(&controller_, &ContestController::standingsChanged, this, &ContestPanel::refreshStandings);
+    connect(&controller_, &ContestController::submissionsChanged, this, &ContestPanel::refreshHistory);
+    connect(&controller_, &ContestController::statusMessage, this, [this](const QString& message) {
+        status_->setText(message);
+    });
+    refreshProblems();
+    refreshHistory();
+    updateClock();
+}
+
+QWidget* ContestPanel::buildClock() {
+    auto* frame = card(this);
+    auto* layout = new QHBoxLayout(frame);
+    layout->setContentsMargins(14, 8, 14, 8);
+    layout->setSpacing(14);
+
+    auto* reading = new QVBoxLayout;
+    reading->setSpacing(0);
+    reading->addWidget(label(frame, QStringLiteral("Time remaining")));
+    timer_ = label(frame, QStringLiteral("--:--"), "contestClock");
+    timer_->setAccessibleName(QStringLiteral("Contest time remaining"));
+    reading->addWidget(timer_);
+    layout->addLayout(reading);
+
+    auto* session = new QVBoxLayout;
+    session->setSpacing(6);
+    auto* toolbar = new QHBoxLayout;
+    state_ = label(frame, QStringLiteral("Waiting"), "statusPill");
+    status_ = label(frame, QString{});
+    toolbar->addWidget(state_, 0, Qt::AlignVCenter);
+    toolbar->addWidget(status_, 1);
+    session->addLayout(toolbar);
+    progress_ = new QProgressBar(frame);
+    progress_->setObjectName("contestProgress");
+    progress_->setAccessibleName(QStringLiteral("Elapsed contest time"));
+    progress_->setRange(0, 1000);
+    progress_->setTextVisible(false);
+    progress_->setFixedHeight(8);
+    session->addWidget(progress_);
+    layout->addLayout(session, 1);
+
+    lengthBtn_ = new QPushButton(QStringLiteral("Contest length"), frame);
+    lengthBtn_->setObjectName("contestLengthButton");
+    layout->addWidget(lengthBtn_);
+    connect(lengthBtn_, &QPushButton::clicked, this, &ContestPanel::editDuration);
+    return frame;
+}
+
+QWidget* ContestPanel::buildSubmission() {
+    auto* frame = card(this);
+    frame->setMinimumWidth(330);
+    auto* layout = new QVBoxLayout(frame);
+    layout->setContentsMargins(12, 10, 12, 10);
+    layout->setSpacing(6);
+    layout->addWidget(label(frame, QStringLiteral("Submit a solution"), "heading"));
+
+    auto* form = new QFormLayout;
+    form->setVerticalSpacing(5);
+    problem_ = new QComboBox(frame);
+    problem_->setObjectName("contestProblem");
+    form->addRow(QStringLiteral("&Problem"), problem_);
+
+    team_ = new QComboBox(frame);
+    team_->setObjectName("contestTeam");
+    team_->setEditable(true);
+    team_->setInsertPolicy(QComboBox::NoInsert);
+    team_->lineEdit()->setPlaceholderText(QStringLiteral("Enter or select a team"));
+    team_->addItems(QSettings().value("contest/teams").toStringList());
+    team_->setCurrentIndex(-1);
+    team_->clearEditText();
+    form->addRow(QStringLiteral("&Team"), team_);
+    layout->addLayout(form);
+
+    preview_ = new QPlainTextEdit(frame);
+    preview_->setObjectName("contestStatement");
+    preview_->setReadOnly(true);
+    preview_->setAccessibleName(QStringLiteral("Statement preview"));
+    preview_->setLineWrapMode(QPlainTextEdit::WidgetWidth);
+    preview_->setFixedHeight(69);
+    layout->addWidget(preview_);
+
+    auto* languages = new QButtonGroup(frame);
+    auto* languageRow = segments(frame, languages, {{"C", "contestC"}, {"C++", "contestCpp"},
+                                                    {"Python", "contestPython"}});
+    languageRow->insertWidget(0, label(frame, QStringLiteral("Solution source")));
+    languageRow->addStretch(1);
+    layout->addLayout(languageRow);
+    source_ = new CodeEditor(frame);
+    source_->setObjectName("contestSource");
+    source_->setAccessibleName(QStringLiteral("Solution source"));
+    source_->setMinimumHeight(70);
+    layout->addWidget(source_, 1);
+    highlighter_ = new SyntaxHighlighter(source_->document());
+    highlighter_->setLanguage(language_);
+
+    auto* actions = new QHBoxLayout;
+    auto* open = new QPushButton(QStringLiteral("Open file…"), frame);
+    submitBtn_ = new QPushButton(QStringLiteral("Submit"), frame);
+    submitBtn_->setObjectName("run");
+    actions->addWidget(open);
+    actions->addStretch(1);
+    actions->addWidget(submitBtn_);
+    layout->addLayout(actions);
+    hint_ = label(frame, QString{}, "contestHint");
+    hint_->setWordWrap(true);
+    hint_->setMinimumHeight(30);
+    layout->addWidget(hint_);
+
+    connect(problem_, &QComboBox::currentTextChanged, this, [this](const QString& key) {
+        preview_->clear();
+        for (const auto& problem : controller_.problems()) {
+            if (problem.key != key) continue;
+            preview_->setPlainText(problem.statement);
+            break;
+        }
+        updateSubmit();
+    });
+    connect(team_, &QComboBox::editTextChanged, this, &ContestPanel::updateSubmit);
+    connect(source_, &QPlainTextEdit::textChanged, this, &ContestPanel::updateSubmit);
+    connect(languages, &QButtonGroup::idClicked, this, [this](int id) {
+        const QStringList keys = {QStringLiteral("c"), QStringLiteral("cpp"), QStringLiteral("python")};
+        language_ = keys.at(id);
+        highlighter_->setLanguage(language_);
+    });
+    connect(open, &QPushButton::clicked, this, &ContestPanel::onBrowseFile);
     connect(submitBtn_, &QPushButton::clicked, this, &ContestPanel::onSubmit);
-    connect(browseBtn_, &QPushButton::clicked, this, &ContestPanel::onBrowseFile);
-    connect(cancelBtn_, &QPushButton::clicked, this, &ContestPanel::onCancelSelected);
-    connect(history_, &QTableWidget::itemSelectionChanged, this,
-            &ContestPanel::updateCancelEnabled);
+    return frame;
+}
+
+QWidget* ContestPanel::buildResults() {
+    auto* frame = card(this);
+    frame->setMinimumWidth(380);
+    auto* layout = new QVBoxLayout(frame);
+    layout->setContentsMargins(12, 10, 12, 10);
+    auto* views = new QButtonGroup(frame);
+    layout->addLayout(segments(frame, views, {{"Standings", "contestStandings"}, {"Submissions", "contestSubmissions"},
+                                            {"Problems", "contestProblems"}}));
+    auto* pages = new QStackedWidget(frame);
+    pages->setObjectName("contestPages");
+    layout->addWidget(pages, 1);
+
+    auto* boardPage = new QWidget;
+    auto* boardLayout = new QVBoxLayout(boardPage);
+    boardLayout->setContentsMargins(0, 0, 0, 0);
+    standingsEmpty_ = label(boardPage, QStringLiteral("No standings yet. Judged solutions appear here."), "contestHint");
+    standingsEmpty_->setWordWrap(true);
+    boardLayout->addWidget(standingsEmpty_);
+    scoreboard_ = table(boardPage, {"Rank", "Team", "Solved", "Penalty"}, QStringLiteral("Standings"));
+    scoreboard_->setItemDelegate(new PillDelegate(dark_, scoreboard_));
+    scoreboard_->setColumnWidth(0, 54);
+    scoreboard_->setColumnWidth(1, 110);
+    scoreboard_->setColumnWidth(2, 62);
+    scoreboard_->setColumnWidth(3, 72);
+    boardLayout->addWidget(scoreboard_, 1);
+    pages->addWidget(boardPage);
+
+    auto* historyPage = new QWidget;
+    auto* historyLayout = new QVBoxLayout(historyPage);
+    historyLayout->setContentsMargins(0, 0, 0, 0);
+    historyEmpty_ = label(historyPage, QStringLiteral("No submissions yet. Submit a solution to start."), "contestHint");
+    historyEmpty_->setWordWrap(true);
+    historyLayout->addWidget(historyEmpty_);
+    history_ = table(historyPage, {"ID", "Team", "Problem", "Lang", "State", "Verdict", "Cleanup"},
+                     QStringLiteral("Submission history"));
+    history_->setItemDelegateForColumn(5, new PillDelegate(dark_, history_));
+    history_->setColumnWidth(5, 109);
+    historyLayout->addWidget(history_, 1);
+    cancelBtn_ = new QPushButton(QStringLiteral("Cancel selected"), historyPage);
+    cancelBtn_->setObjectName("cancel");
+    historyLayout->addWidget(cancelBtn_, 0, Qt::AlignRight);
+    pages->addWidget(historyPage);
+    connect(history_, &QTableWidget::itemSelectionChanged, this, &ContestPanel::updateCancelEnabled);
+    connect(cancelBtn_, &QPushButton::clicked, this, [this] {
+        const int row = history_->currentRow();
+        if (cancelBtn_->isEnabled()) controller_.cancelSubmission(controller_.submissions().at(row).id);
+    });
+
+    pages->addWidget(buildProblems());
+    connect(views, &QButtonGroup::idClicked, pages, &QStackedWidget::setCurrentIndex);
+    return frame;
+}
+
+QWidget* ContestPanel::buildProblems() {
+    auto* page = new QWidget;
+    auto* layout = new QVBoxLayout(page);
+    layout->setContentsMargins(0, 0, 0, 0);
+    problemsEmpty_ = label(page, QString{}, "contestHint");
+    problemsEmpty_->setWordWrap(true);
+    layout->addWidget(problemsEmpty_);
+    problemList_ = new QListWidget(page);
+    problemList_->setAccessibleName(QStringLiteral("Problems and test counts"));
+    layout->addWidget(problemList_, 2);
+    statement_ = new QPlainTextEdit(page);
+    statement_->setObjectName("contestStatement");
+    statement_->setReadOnly(true);
+    statement_->setAccessibleName(QStringLiteral("Problem statement"));
+    layout->addWidget(statement_, 3);
+    auto* add = new QPushButton(QStringLiteral("New problem…"), page);
+    add->setEnabled(!controller_.problemsDir().isEmpty());
+    layout->addWidget(add, 0, Qt::AlignRight);
+    connect(add, &QPushButton::clicked, this, &ContestPanel::editProblem);
+    connect(problemList_, &QListWidget::currentRowChanged, this, [this](int row) {
+        const auto& list = controller_.problems();
+        statement_->setPlainText(row >= 0 && row < list.size() ? list.at(row).statement : QString{});
+    });
+    return page;
+}
+
+void ContestPanel::setDark(bool dark) {
+    dark_ = dark;
+    source_->setDark(dark);
+    highlighter_->setDark(dark);
+    QPalette palette = team_->lineEdit()->palette();
+    palette.setColor(QPalette::PlaceholderText, theme::color(dark, "text_muted"));
+    team_->lineEdit()->setPalette(palette);
+    scoreboard_->viewport()->update();
+    history_->viewport()->update();
+}
+
+void ContestPanel::updateClock() {
+    const bool haveTime = controller_.hasTime();
+    const bool ended = controller_.ended();
+    timer_->setText(haveTime ? formatTime(max<qint64>(0, controller_.durationMs() - controller_.elapsedMs()))
+                            : QStringLiteral("--:--"));
+    state_->setText(!haveTime ? QStringLiteral("Waiting")
+                             : ended ? QStringLiteral("Ended") : QStringLiteral("Running"));
+    setTone(state_, "tone", !haveTime ? QStringLiteral("ready")
+                                    : ended ? QStringLiteral("limit") : QStringLiteral("finished"));
+    progress_->setValue(haveTime ? int(1000 * min(controller_.elapsedMs(), controller_.durationMs()) /
+                                    controller_.durationMs()) : 0);
+    lengthBtn_->setEnabled(controller_.isReady());
+    updateSubmit();
+    updateCancelEnabled();
+}
+
+void ContestPanel::updateSubmit() {
+    const QString name = teamName(team_);
+    const bool invalid = !name.isEmpty() && !ContestController::validTeam(name);
+    setTone(team_->lineEdit(), "invalid", invalid);
+    setTone(hint_, "invalid", invalid);
+    QString reason;
+    if (invalid) reason = QStringLiteral("Use up to 64 letters, digits, dots, underscores or hyphens.");
+    else if (!controller_.isReady()) reason = QStringLiteral("Judging services are unavailable.");
+    else if (controller_.ended()) reason = QStringLiteral("The contest has ended. Extend the time to submit.");
+    else if (!controller_.hasTime()) reason = QStringLiteral("Wait for the contest to start.");
+    else if (problem_->currentIndex() < 0) reason = QStringLiteral("Select a problem.");
+    else if (name.isEmpty()) reason = QStringLiteral("Enter a team name.");
+    else if (source_->toPlainText().trimmed().isEmpty()) reason = QStringLiteral("Enter source code or open a file.");
+    hint_->setText(reason);
+    submitBtn_->setEnabled(reason.isEmpty());
 }
 
 void ContestPanel::onSubmit() {
-    const QString text = source_->toPlainText();
-    if (text.trimmed().isEmpty()) {
-        status_->setText(QStringLiteral("Enter source code or select a file"));
+    const QString name = teamName(team_);
+    if (!controller_.submitCode(name, problem_->currentText(), language_, source_->toPlainText())) {
+        hint_->setText(QStringLiteral("Cannot submit this solution. Check the input and session."));
         return;
     }
-    controller_.submitCode(team_->text().trimmed(), problem_->currentText().trimmed(),
-                           lang_->currentData().toString(), text);
+    QSettings settings;
+    QStringList teams = settings.value("contest/teams").toStringList();
+    if (!teams.contains(name)) {
+        teams.append(name);
+        settings.setValue("contest/teams", teams);
+    }
+    if (team_->findText(name) < 0) team_->addItem(name);
+    hint_->setText(QStringLiteral("Solution sent."));
 }
 
 void ContestPanel::onBrowseFile() {
-    const QString path = QFileDialog::getOpenFileName(this, QStringLiteral("Select solution file"));
+    const QString path = QFileDialog::getOpenFileName(this, QStringLiteral("Open solution file"));
     if (path.isEmpty()) return;
-    controller_.submitFile(team_->text().trimmed(), problem_->currentText().trimmed(),
-                           lang_->currentData().toString(), path);
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) {
+        hint_->setText(QStringLiteral("Cannot open the source file."));
+        return;
+    }
+    const auto bytes = file.read(sourceLimit + 1);
+    if (file.error() != QFile::NoError || bytes.size() > sourceLimit) {
+        hint_->setText(QStringLiteral("Cannot read the source file. Use a file up to 1 MiB."));
+        return;
+    }
+    source_->setPlainText(QString::fromUtf8(bytes));
 }
 
-void ContestPanel::onCancelSelected() {
-    const int row = history_->currentRow();
-    const auto& subs = controller_.submissions();
-    if (row < 0 || row >= subs.size()) return;
-    controller_.cancelSubmission(subs[row].id);
+void ContestPanel::refreshProblems() {
+    const QString key = problem_->currentText();
+    const int oldRow = problemList_->currentRow();
+    problem_->clear();
+    problemList_->clear();
+    const auto& problems = controller_.problems();
+    for (const auto& problem : problems) {
+        problem_->addItem(problem.key);
+        if (!problemColumns_.contains(problem.key)) problemColumns_.append(problem.key);
+        const QString title = problem.statement.section('\n', 0, 0).trimmed();
+        problemList_->addItem(QStringLiteral("%1 · %2 tests (%3 sample)")
+                                  .arg(title.isEmpty() ? problem.key : title)
+                                  .arg(problem.tests).arg(problem.samples));
+    }
+    if (const int index = problem_->findText(key); index >= 0) problem_->setCurrentIndex(index);
+    if (!problems.isEmpty()) problemList_->setCurrentRow(int(clamp<qsizetype>(oldRow, 0, problems.size() - 1)));
+    problemsEmpty_->setText(QStringLiteral("No problems in %1. Use New problem.").arg(controller_.problemsDir()));
+    problemsEmpty_->setVisible(problems.isEmpty());
+    refreshStandings();
+    updateSubmit();
 }
 
 void ContestPanel::refreshStandings() {
     const auto& rows = controller_.standings();
-    scoreboard_->setRowCount(rows.size());
-    for (int i = 0; i < rows.size(); ++i) {
-        const auto& r = rows[i];
-        scoreboard_->setItem(i, 0, new QTableWidgetItem(QString::number(r.rank)));
-        scoreboard_->setItem(i, 1, new QTableWidgetItem(r.team));
-        scoreboard_->setItem(i, 2, new QTableWidgetItem(QString::number(r.solved)));
-        scoreboard_->setItem(i, 3, new QTableWidgetItem(QString::number(r.penaltyMin)));
-        scoreboard_->setItem(i, 4, new QTableWidgetItem(r.problemsSummary));
+    for (const auto& row : rows) {
+        for (const auto& entry : row.problemsSummary.split(',')) {
+            const auto fields = entry.split(':');
+            if (fields.size() == 4 && !problemColumns_.contains(fields[0]))
+                problemColumns_.append(fields[0]);
+        }
+        if (team_->findText(row.team) < 0) {
+            const QString edited = team_->currentText();
+            const int index = team_->currentIndex();
+            team_->addItem(row.team);
+            team_->setCurrentIndex(index);
+            team_->setEditText(edited);
+        }
     }
+    QStringList headings = {"Rank", "Team", "Solved", "Penalty"};
+    headings.append(problemColumns_);
+    scoreboard_->clearContents();
+    scoreboard_->setColumnCount(headings.size());
+    scoreboard_->setHorizontalHeaderLabels(headings);
+    for (int col = 4; col < headings.size(); ++col)
+        scoreboard_->horizontalHeader()->setSectionResizeMode(col, QHeaderView::ResizeToContents);
+    scoreboard_->setRowCount(rows.size());
+    standingsEmpty_->setVisible(rows.isEmpty());
+    for (int i = 0; i < rows.size(); ++i) {
+        const auto& row = rows.at(i);
+        cell(scoreboard_, i, 0, QString::number(row.rank));
+        cell(scoreboard_, i, 1, row.team);
+        cell(scoreboard_, i, 2, QString::number(row.solved));
+        cell(scoreboard_, i, 3, QString::number(row.penaltyMin));
+        for (const auto& entry : row.problemsSummary.split(',')) {
+            const auto fields = entry.split(':');
+            if (fields.size() != 4) continue;
+            const int column = 4 + problemColumns_.indexOf(fields[0]);
+            if (fields[1] == QLatin1String("AC"))
+                cell(scoreboard_, i, column, fields[3] + QStringLiteral(" min"), QStringLiteral("finished"));
+            else if (fields[1] == QLatin1String("WA") && fields[2].toInt() > 0)
+                cell(scoreboard_, i, column, fields[2] + QStringLiteral(" tries"), QStringLiteral("runtime_error"));
+        }
+    }
+    updateSubmit();
 }
 
 void ContestPanel::refreshHistory() {
+    const QString selected = history_->currentRow() >= 0 && history_->item(history_->currentRow(), 0)
+        ? history_->item(history_->currentRow(), 0)->data(Qt::UserRole).toString() : QString{};
     const auto& subs = controller_.submissions();
     history_->setRowCount(subs.size());
+    historyEmpty_->setVisible(subs.isEmpty());
+    int keepRow = -1;
     for (int i = 0; i < subs.size(); ++i) {
         const auto& s = subs[i];
-        history_->setItem(i, 0, new QTableWidgetItem(s.id.left(8)));
-        history_->setItem(i, 1, new QTableWidgetItem(s.team));
-        history_->setItem(i, 2, new QTableWidgetItem(s.problem));
-        history_->setItem(i, 3, new QTableWidgetItem(s.lang));
-        history_->setItem(i, 4, new QTableWidgetItem(s.state));
-        const QString vtext = s.ratio.isEmpty() || s.verdict == QLatin1String("-")
-                                  ? s.verdict
-                                  : QStringLiteral("%1 (%2)").arg(s.verdict, s.ratio);
-        history_->setItem(i, 5, new QTableWidgetItem(vtext));
-        history_->setItem(i, 6, new QTableWidgetItem(s.cleanup));
+        cell(history_, i, 0, s.id.left(8));
+        history_->item(i, 0)->setData(Qt::UserRole, s.id);
+        history_->item(i, 0)->setToolTip(s.id);
+        if (s.id == selected) keepRow = i;
+        cell(history_, i, 1, s.team);
+        cell(history_, i, 2, s.problem);
+        cell(history_, i, 3, s.lang);
+        cell(history_, i, 4, s.state);
+        const bool hasVerdict = !s.verdict.isEmpty() && s.verdict != QLatin1String("-");
+        const QString verdict = hasVerdict && !s.ratio.isEmpty()
+            ? QStringLiteral("%1 (%2)").arg(s.verdict, s.ratio) : s.verdict;
+        const QString tone = !hasVerdict ? QString{} : s.verdict == QLatin1String("AC")
+            ? QStringLiteral("finished") : QStringLiteral("runtime_error");
+        cell(history_, i, 5, verdict, tone);
+        cell(history_, i, 6, s.cleanup);
     }
+    if (keepRow >= 0) history_->selectRow(keepRow);
     updateCancelEnabled();
 }
 
 void ContestPanel::updateCancelEnabled() {
     const int row = history_->currentRow();
     const auto& subs = controller_.submissions();
-    if (row < 0 || row >= subs.size()) {
-        cancelBtn_->setEnabled(false);
-        return;
+    cancelBtn_->setEnabled(controller_.isReady() && row >= 0 && row < subs.size() &&
+                          (subs[row].state == QLatin1String("Queued") ||
+                           subs[row].state == QLatin1String("Running")));
+}
+
+void ContestPanel::editDuration() {
+    QDialog dialog(this);
+    dialog.setWindowTitle(QStringLiteral("Contest length"));
+    auto* layout = new QVBoxLayout(&dialog);
+    auto* form = new QFormLayout;
+    auto* minutes = new QDoubleSpinBox(&dialog);
+    minutes->setObjectName("durationMinutes");
+    minutes->setDecimals(3);
+    minutes->setRange(0.001, 71582.788);
+    minutes->setValue(double(controller_.durationMs()) / minuteMs);
+    form->addRow(QStringLiteral("&Minutes"), minutes);
+    layout->addLayout(form);
+    auto* shortcuts = new QHBoxLayout;
+    for (const int extra : {5, 15, 30}) {
+        auto* button = new QPushButton(QStringLiteral("+%1 min").arg(extra), &dialog);
+        shortcuts->addWidget(button);
+        connect(button, &QPushButton::clicked, minutes, [minutes, extra] {
+            minutes->setValue(minutes->value() + extra);
+        });
     }
-    const QString& st = subs[row].state;
-    cancelBtn_->setEnabled(st == QLatin1String("Queued") || st == QLatin1String("Running"));
+    layout->addLayout(shortcuts);
+    auto* warning = label(&dialog, QString{}, "contestHint");
+    layout->addWidget(warning);
+    const auto proposed = [minutes] { return qRound64(minutes->value() * minuteMs); };
+    const auto refreshWarning = [&] {
+        warning->setText(proposed() <= controller_.elapsedMs() ? QStringLiteral("Contest ends now") : QString{});
+    };
+    connect(minutes, &QDoubleSpinBox::valueChanged, &dialog, refreshWarning);
+    connect(&controller_, &ContestController::timerChanged, &dialog, refreshWarning);
+    refreshWarning();
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Apply | QDialogButtonBox::Cancel, &dialog);
+    auto* apply = buttons->button(QDialogButtonBox::Apply);
+    apply->setObjectName("durationApply");
+    layout->addWidget(buttons);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    connect(apply, &QPushButton::clicked, &dialog, [&] {
+        if (controller_.setDurationMs(proposed())) dialog.accept();
+        else warning->setText(QStringLiteral("Cannot update the contest length."));
+    });
+    minutes->selectAll();
+    dialog.exec();
+}
+
+void ContestPanel::editProblem() {
+    QDialog dialog(this);
+    dialog.setWindowTitle(QStringLiteral("New problem"));
+    dialog.resize(640, 550);
+    auto* layout = new QVBoxLayout(&dialog);
+    auto* form = new QFormLayout;
+    auto* key = new QLineEdit(&dialog);
+    key->setMaxLength(64);
+    auto* title = new QLineEdit(&dialog);
+    auto* prompt = new QPlainTextEdit(&dialog);
+    prompt->setMaximumHeight(98);
+    form->addRow(QStringLiteral("&Key"), key);
+    form->addRow(QStringLiteral("&Title"), title);
+    form->addRow(QStringLiteral("S&tatement"), prompt);
+    layout->addLayout(form);
+
+    auto* split = new QSplitter(Qt::Horizontal, &dialog);
+    auto* tests = new QListWidget(split);
+    tests->setAccessibleName(QStringLiteral("Test list"));
+    tests->setMaximumWidth(130);
+    auto* pages = new QStackedWidget(split);
+    split->setStretchFactor(1, 1);
+    layout->addWidget(split, 1);
+
+    auto* controls = new QHBoxLayout;
+    auto* add = new QPushButton(QStringLiteral("Add test"), &dialog);
+    auto* remove = new QPushButton(QStringLiteral("Remove test"), &dialog);
+    auto* samples = new QSpinBox(&dialog);
+    samples->setAccessibleName(QStringLiteral("Sample tests"));
+    controls->addWidget(add);
+    controls->addWidget(remove);
+    controls->addStretch(1);
+    controls->addWidget(label(&dialog, QStringLiteral("Sample tests")));
+    controls->addWidget(samples);
+    layout->addLayout(controls);
+
+    using Editors = pair<QPlainTextEdit*, QPlainTextEdit*>;
+    QList<Editors> editors;
+    const auto updateTests = [&] {
+        samples->setRange(0, tests->count());
+        remove->setEnabled(tests->count() > 1);
+        for (int i = 0; i < tests->count(); ++i)
+            tests->item(i)->setText(QStringLiteral("Test %1").arg(i + 1));
+    };
+    const auto addTest = [&] {
+        auto* page = new QWidget(pages);
+        auto* fields = new QFormLayout(page);
+        auto* input = new QPlainTextEdit(page);
+        auto* output = new QPlainTextEdit(page);
+        fields->addRow(QStringLiteral("&Input"), input);
+        fields->addRow(QStringLiteral("&Expected output"), output);
+        editors.append(Editors{input, output});
+        pages->addWidget(page);
+        tests->addItem(QString{});
+        tests->setCurrentRow(tests->count() - 1);
+        updateTests();
+    };
+    connect(tests, &QListWidget::currentRowChanged, pages, &QStackedWidget::setCurrentIndex);
+    connect(add, &QPushButton::clicked, &dialog, addTest);
+    connect(remove, &QPushButton::clicked, &dialog, [&] {
+        const int row = tests->currentRow();
+        if (row < 0 || tests->count() <= 1) return;
+        delete pages->widget(row);
+        editors.removeAt(row);
+        delete tests->takeItem(row);
+        updateTests();
+    });
+    addTest();
+    samples->setValue(1);
+
+    auto* error = label(&dialog, QString{}, "contestHint");
+    error->setProperty("invalid", true);
+    error->setWordWrap(true);
+    layout->addWidget(error);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel, &dialog);
+    layout->addWidget(buttons);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, [&] {
+        problem_store::Draft draft{key->text().trimmed(), title->text(), prompt->toPlainText(), {}, samples->value()};
+        for (const auto& pair : editors)
+            draft.tests.append({pair.first->toPlainText().toUtf8(), pair.second->toPlainText().toUtf8()});
+        const QString failure = controller_.createProblem(draft);
+        if (failure.isEmpty()) {
+            problemList_->setCurrentRow(problemList_->count() - 1);
+            dialog.accept();
+        } else {
+            error->setText(failure);
+        }
+    });
+    key->setFocus();
+    dialog.exec();
 }

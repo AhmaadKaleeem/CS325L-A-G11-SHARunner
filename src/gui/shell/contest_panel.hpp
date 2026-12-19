@@ -1,24 +1,27 @@
 #pragma once
 
+#include <QStringList>
 #include <QWidget>
 
+class CodeEditor;
 class ContestController;
 class QComboBox;
 class QLabel;
-class QLineEdit;
+class QListWidget;
 class QPlainTextEdit;
+class QProgressBar;
 class QPushButton;
+class QStackedWidget;
 class QTableWidget;
+class SyntaxHighlighter;
 
-// Contest and Scoreboard panel (G11-S-M7).
 class ContestPanel : public QWidget {
     Q_OBJECT
 public:
     explicit ContestPanel(ContestController& controller, QWidget* parent = nullptr);
 
-    void setProblems(const QStringList& keys);
+    void setDark(bool dark);
 
-    // Test accessors.
     QTableWidget* scoreboardTable() const { return scoreboard_; }
     QTableWidget* historyTable() const { return history_; }
     QPushButton* cancelButton() const { return cancelBtn_; }
@@ -27,24 +30,43 @@ public:
     QLabel* statusLabel() const { return status_; }
 
 private:
-    void buildUi();
+    QWidget* buildClock();
+    QWidget* buildSubmission();
+    QWidget* buildResults();
+    QWidget* buildProblems();
+    void updateClock();
+    void updateSubmit();
+    void updateCancelEnabled();
+    void refreshProblems();
     void refreshStandings();
     void refreshHistory();
-    void updateCancelEnabled();
+    void editDuration();
+    void editProblem();
     void onSubmit();
     void onBrowseFile();
-    void onCancelSelected();
 
     ContestController& controller_;
-    QLabel* timer_ = nullptr;
-    QLabel* status_ = nullptr;
-    QLineEdit* team_ = nullptr;
-    QComboBox* problem_ = nullptr;
-    QComboBox* lang_ = nullptr;
-    QPlainTextEdit* source_ = nullptr;
-    QPushButton* browseBtn_ = nullptr;
-    QPushButton* submitBtn_ = nullptr;
-    QPushButton* cancelBtn_ = nullptr;
-    QTableWidget* scoreboard_ = nullptr;
-    QTableWidget* history_ = nullptr;
+    bool dark_ = false;
+    QString language_ = QStringLiteral("c");
+    QStringList problemColumns_;
+    QLabel* timer_;
+    QLabel* state_;
+    QLabel* status_;
+    QProgressBar* progress_;
+    QPushButton* lengthBtn_;
+    QComboBox* team_;
+    QComboBox* problem_;
+    QPlainTextEdit* preview_;
+    CodeEditor* source_;
+    SyntaxHighlighter* highlighter_;
+    QLabel* hint_;
+    QPushButton* submitBtn_;
+    QPushButton* cancelBtn_;
+    QTableWidget* scoreboard_;
+    QTableWidget* history_;
+    QLabel* standingsEmpty_;
+    QLabel* historyEmpty_;
+    QListWidget* problemList_;
+    QLabel* problemsEmpty_;
+    QPlainTextEdit* statement_;
 };
