@@ -37,7 +37,8 @@ bool launch(pid_t& pid, int socket, const RunSpec& spec) {
     vector<string> arguments{"sharunner-runner", "--execution-host", spec.dir, spec.in_path,
                              spec.out_path, spec.err_path, to_string(spec.tl_ms),
                              to_string(spec.ml_kb), spec.skip_task_limit ? "1" : "0",
-                             input.get() >= 0 ? "1" : "0", output.get() >= 0 ? "1" : "0"};
+                             input.get() >= 0 ? "1" : "0", output.get() >= 0 ? "1" : "0",
+                             spec.report_output_limit ? "1" : "0"};
     arguments.insert(arguments.end(), spec.argv.begin(), spec.argv.end());
     vector<char*> argv;
     for (auto& argument : arguments) argv.push_back(argument.data());

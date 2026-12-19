@@ -24,7 +24,9 @@ namespace {
 constexpr size_t kMonitorStackBytes = 256 * 1024;
 constexpr chrono::milliseconds kSampleInterval{50};
 // A fork bomb must not make one sample slow. Processes beyond this count are not summed.
-constexpr size_t kMaxTreeProcesses = 256;
+// A program with more processes is a fork bomb. RLIMIT_AS limits each of them, and the wall limit
+// ends the run. A sample of 1024 processes takes a few ms of CPU.
+constexpr size_t kMaxTreeProcesses = 1024;
 
 // Value in KiB of a "Name:  123 kB" line of a /proc file of the process. Zero if absent.
 long read_kb_field(int process_fd, const char* file, string_view label) {
@@ -72,10 +74,18 @@ vector<pid_t> read_children(int process_fd) {
     while (const dirent* entry = readdir(tasks)) {
         if (entry->d_name[0] < '0' || entry->d_name[0] > '9') continue;
         Fd list(openat(task_fd, (string(entry->d_name) + "/children").c_str(), O_RDONLY | O_CLOEXEC));
+        // Read to the end of the file. One read of 4096 bytes cuts the list of a process with many
+        // children, and a cut number can name an unrelated process.
+        string text;
         char bytes[4096];
-        const ssize_t length = list.get() >= 0 ? read(list.get(), bytes, sizeof bytes) : 0;
-        const char* end = bytes + max<ssize_t>(length, 0);
-        for (const char* at = bytes; at < end;) {
+        while (list.get() >= 0) {
+            const ssize_t length = read(list.get(), bytes, sizeof bytes);
+            if (length < 0 && errno == EINTR) continue;
+            if (length <= 0) break;
+            text.append(bytes, static_cast<size_t>(length));
+        }
+        const char* end = text.data() + text.size();
+        for (const char* at = text.data(); at < end;) {
             while (at < end && *at == ' ') ++at;
             int pid = 0;
             const auto parsed = from_chars(at, end, pid);
@@ -121,24 +131,26 @@ void wake_dispatcher(int fd);  // defined below
 // that hold the memory or burn the CPU, so the leader alone is not enough.
 TreeUse read_tree_use(int process_fd) {
     TreeUse total{0, read_cpu_ticks(process_fd)};
-    vector<unique_ptr<Fd>> members;  // the descendants, kept open while they are read
+    // Each descendant is read through one open directory and then closed. A tree of 1000
+    // processes must not use 1000 descriptors of the Runner.
+    long members_kb = 0;
     deque<pid_t> pending;
     for (const pid_t child : read_children(process_fd)) pending.push_back(child);
     for (size_t visited = 1; !pending.empty() && visited < kMaxTreeProcesses; ++visited) {
         const pid_t pid = pending.front();
         pending.pop_front();
-        auto process = make_unique<Fd>(open(("/proc/" + to_string(pid)).c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
-        if (process->get() < 0) continue;
-        total.cpu_ticks += read_cpu_ticks(process->get());
-        for (const pid_t child : read_children(process->get())) pending.push_back(child);
-        members.push_back(move(process));
+        Fd process(open(("/proc/" + to_string(pid)).c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
+        if (process.get() < 0) continue;
+        total.cpu_ticks += read_cpu_ticks(process.get());
+        members_kb += read_pss(process.get());
+        for (const pid_t child : read_children(process.get())) pending.push_back(child);
+        ++total.descendants;
     }
-    if (members.empty()) {
+    if (total.descendants == 0) {
         total.rss_kb = read_rss(process_fd);  // one process: its resident size is exact
         return total;
     }
-    total.rss_kb = read_pss(process_fd);
-    for (const auto& member : members) total.rss_kb += read_pss(member->get());
+    total.rss_kb = read_pss(process_fd) + members_kb;
     return total;
 }
 

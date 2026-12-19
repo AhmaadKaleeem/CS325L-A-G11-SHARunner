@@ -25,9 +25,22 @@ def descendants(pid):
     return found
 
 
+def host_pid_of(runner_pid, jail_pid):
+    # NSpid lists the pid in each namespace, the outer one first. The last number is the jail pid.
+    for pid in descendants(runner_pid):
+        try:
+            line = next(l for l in Path(f'/proc/{pid}/status').read_text().splitlines() if l.startswith('NSpid:'))
+        except (OSError, StopIteration):
+            continue
+        numbers = line.split()[1:]
+        if len(numbers) > 1 and int(numbers[-1]) == jail_pid:
+            return pid
+    raise AssertionError(f'no host process for jail pid {jail_pid}')
+
+
 def host_pid():
-    # Judged programs run in a PID namespace. /proc/self gives the pid that the host sees.
-    return "os.readlink('/proc/self')"
+    # A judged program sees only its own pid namespace. The test maps the pid to the host pid.
+    return 'str(os.getpid())'
 
 
 def events(runner, count):
@@ -59,7 +72,7 @@ def check_cancel(contest, checker, receive, replies, runner, root, tests, input_
     while not (workspace / 'started').exists() or not (workspace / 'started').read_text():
         assert monotonic() < deadline, 'Cancel test program did not start'
         select.select([], [], [], 0.01)
-    escaped = int((workspace / 'started').read_text())
+    escaped = host_pid_of(runner.pid, int((workspace / 'started').read_text()))
     started = monotonic()
     runner.stdin.write(f'CANCEL|{cancel_id}|{request}\nCANCEL|{cancel_id}|{request}\n'.encode())
     runner.stdin.flush()
@@ -116,9 +129,11 @@ def run_case(binary, root):
         return line.decode().split('|')
 
     try:
-        with subprocess.Popen([binary, str(root)], preexec_fn=block_dispatch_signals,
+        session = '1' * 32
+        with subprocess.Popen([binary, str(root), session], preexec_fn=block_dispatch_signals,
                           stdin=subprocess.PIPE, stdout=subprocess.PIPE) as runner:
             try:
+                assert events(runner, 1) == [['READY', session]]
                 sub = f'SUB|{submission}|python|{source}|5000|262144\n'.encode()
                 overlong = sub.replace(b'|5000|', b'|' + b'0' * 4096 + b'5000|')
                 forbidden = sub.replace(os.fsencode(source), os.fsencode(stage / 'link'))
@@ -151,9 +166,10 @@ def run_case(binary, root):
                 def run(test, path):
                     return f'RUN|{submission}|{test}|{path}\n'.encode()
 
-                os.write(checker, sub + run(1, tests / '..' / 'unpublished') +
+                os.write(checker, sub + run(5, tests / '..' / 'unpublished') +
                          run(1, input_file) + run(1, input_file) + run(2, tests / 'link') +
                          run(3, input_file) + run(4, tests / 'cap'))
+                assert receive() == ['RES', submission, '5', 'IE', '0', '0', '-']  # path outside tests/
                 for test in ('1', '2', '3', '4'):
                     message = receive()
                     assert message[:3] == ['RES', submission, test], message
@@ -225,7 +241,7 @@ def run_case(binary, root):
                 while not started.exists() or not started.read_text():
                     assert monotonic() < deadline, 'Shutdown test child did not start'
                     select.select([], [], [], 0.01)
-                child_pid = int(started.read_text())
+                child_pid = host_pid_of(runner.pid, int(started.read_text()))
                 with_pid = os.pidfd_open(child_pid)
                 try:
                     tasks = Path(f'/proc/{runner.pid}/task')
@@ -239,6 +255,7 @@ def run_case(binary, root):
                     assert not (workspace / 'output-3').exists(), 'Runner dispatched queued work'
                     assert not select.select([replies], [], [], 0)[0], 'Runner emitted a result on shutdown'
                     assert all(path.exists() for path in fifo), 'Runner removed session FIFOs'
+                    assert runner.stdout.read().decode().splitlines() == [f'STOPPED|{session}']
                     shutdown_ms = (monotonic() - shutdown_started) * 1000
                     print(f'M3: SIGINT reaped the active child and stopped Runner in {shutdown_ms:.1f} ms')
                 finally:

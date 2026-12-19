@@ -1,11 +1,15 @@
 #undef NDEBUG
 #include "runner/resource_monitor.hpp"
 
+#include <fcntl.h>
 #include <poll.h>
+#include <signal.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #include <cassert>
 #include <cstdio>
+#include <vector>
 
 using namespace std;
 
@@ -39,4 +43,27 @@ int main() {
     assert(poll(&other, 1, 1000) == 1 && (other.revents & POLLIN));
     assert(monitor.drain(1) && monitor.expired(1) && monitor.peak_kb(1) >= 3 * 1024);
     assert(!monitor.expired());
+
+    // A process with many children: the list in /proc is longer than one 4096-byte read, and the
+    // count is far above the old cap of 256. All of them must be read.
+    constexpr int kChildCount = 900;
+    vector<pid_t> children;
+    for (int i = 0; i < kChildCount; ++i) {
+        const pid_t pid = fork();
+        if (pid == 0) {
+            pause();
+            _exit(0);
+        }
+        assert(pid > 0);
+        children.push_back(pid);
+    }
+    {
+        const int self = open("/proc/self", O_RDONLY | O_DIRECTORY);
+        assert(self >= 0);
+        const TreeUse use = read_tree_use(self);
+        close(self);
+        assert(use.descendants == kChildCount);
+    }
+    for (const pid_t pid : children) kill(pid, SIGKILL);
+    for (const pid_t pid : children) waitpid(pid, nullptr, 0);
 }

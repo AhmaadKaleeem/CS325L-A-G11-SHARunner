@@ -1,0 +1,25 @@
+{
+  "python": "3.14.4 (main, Apr  8 2026, 04:02:31) [GCC 15.2.0]",
+  "platform": "Linux-6.18.33.2-microsoft-standard-WSL2-x86_64-with-glibc2.43",
+  "slots": 2,
+  "seeds": [
+    11,
+    29,
+    47
+  ],
+  "job_counts": [
+    20,
+    50,
+    100,
+    200
+  ],
+  "workloads": [
+    "steady",
+    "burst"
+  ],
+  "policies": [
+    "sjf",
+    "priority_aging_500",
+    "priority_aging_2000"
+  ]
+}

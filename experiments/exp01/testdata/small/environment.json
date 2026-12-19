@@ -1,0 +1,1007 @@
+{
+  "status": "measured",
+  "started_utc": "2026-12-18T18:13:43.240708+00:00",
+  "kernel": "6.18.33.2-microsoft-standard-WSL2",
+  "machine": "x86_64",
+  "python": "3.14.4",
+  "cpu_model": "11th Gen Intel(R) Core(TM) i7-1165G7 @ 2.80GHz",
+  "nproc": 8,
+  "allowed_cpus": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7
+  ],
+  "worker_cpus": [
+    4,
+    6
+  ],
+  "worker_core_ids": [
+    [
+      "0",
+      "2"
+    ],
+    [
+      "0",
+      "3"
+    ]
+  ],
+  "cpu_quota": {},
+  "git_head": "feef15bbb98eb27c4fd0cacf387a2f90b97b50ef",
+  "git_dirty": true,
+  "git_status": [
+    " M CMakeLists.txt",
+    " M docs/process-management.md",
+    " M docs/testing.md",
+    " M experiments/exp01/experiment.py",
+    " M experiments/exp01/plot_results.py",
+    " M experiments/exp01/results/wsl-ahmad/job_metrics.csv",
+    " M experiments/exp01/results/wsl-ahmad/slices.csv",
+    " M experiments/exp01/results/wsl-ahmad/summary.csv",
+    " M experiments/exp01/results/wsl-ahmad/trial_metrics.csv",
+    " M experiments/exp01/results/wsl-ahmad/workload.csv",
+    " M experiments/exp01/verify_results.py",
+    " M src/gui/runcode/code_editor.cpp",
+    " M src/gui/runcode/code_editor.hpp",
+    " M src/gui/runcode/run_code_panel.cpp",
+    " M src/gui/runcode/run_controller.cpp",
+    " M src/gui/runcode/run_controller.hpp",
+    " M src/gui/runcode/run_text.cpp",
+    " M src/gui/runcode/run_types.hpp",
+    " M src/runner/execute.cpp",
+    " M src/runner/execute.hpp",
+    " M src/runner/execution_client.cpp",
+    " M src/runner/execution_host.cpp",
+    " M src/runner/execution_host.hpp",
+    " M src/runner/ipc.cpp",
+    " M tests/gui/runcode_extra_test.cpp",
+    " M tests/gui/runcode_integration_test.cpp",
+    " M tests/gui/runcode_test.cpp",
+    " M tests/runner/adversarial/custom_extra_test.py",
+    " M tests/runner/adversarial/m3m4_signals_test.py",
+    "?? experiments/exp01/workloads.py",
+    "?? tests/runner/adversarial/custom_events_test.py",
+    "?? tests/runner/adversarial/m1m2_backpressure_test.py",
+    "?? tests/runner/fault/"
+  ],
+  "runner_binary_sha256": "b113f3d31ec10be2c1e0f56d7e271e27125749a2b5e177c5f4203eeb64f9f46a",
+  "harness_sha256": {
+    "experiment.py": "029f4df41120b76f46bd0f173ed497a6bca8a8f42357726ab11ee8b9552dd146",
+    "plot_results.py": "0ea83a86d0a6af953bbe67d00455ff79e4e967a7e2700df16487484d00e6f444",
+    "runner_session.py": "fa1cf052cfb8749c6271d9c74793e125db94df0b8f99524517c32d1d3070c0f7",
+    "slot_worker.py": "ecac522f4d835aa87f81cb3f1298285969ae28c46779ba099f14e2053a998d58",
+    "test_verify_results.py": "d6cb5802c0235633cec61995964233e15ac1b4781c25337c55bff4ceee0e2290",
+    "verify_results.py": "67e3dcae146892fa860ea7174bd07a432797550dd99db51b87dbfeb514d8752b",
+    "workloads.py": "5c5dd796266d98684d75e01ecf197803db05421074b2ea0832c394b973b456d6"
+  },
+  "workloads": [
+    "burst",
+    "spread",
+    "mixed"
+  ],
+  "job_counts": [
+    10,
+    25
+  ],
+  "seeds": [
+    11,
+    29
+  ],
+  "repeats": 2,
+  "demand_ms": {
+    "burst": [
+      25,
+      130
+    ],
+    "spread": [
+      25,
+      130
+    ],
+    "mixed_short": [
+      5,
+      30
+    ],
+    "mixed_long": [
+      400,
+      800
+    ]
+  },
+  "mixed_long_fraction": 0.1,
+  "arrivals": {
+    "burst": "all jobs at 0 ms",
+    "spread": "uniform integer ms over [0, 0.9 x total demand / 2 slots]",
+    "mixed": "all jobs at 0 ms, shuffled order"
+  },
+  "policies": [
+    [
+      "FCFS",
+      null
+    ],
+    [
+      "RR",
+      10
+    ],
+    [
+      "RR",
+      50
+    ],
+    [
+      "RR",
+      100
+    ]
+  ],
+  "slots": 2,
+  "ready_queue": "FIFO by ready time; ties by job number",
+  "quantum_clock": "worker process CPU time",
+  "metrics_clock": "shared Linux monotonic time",
+  "worker_timeout_s": 3600,
+  "sessions": "one Runner session per workload and job count",
+  "load_samples": [
+    {
+      "utc": "2026-12-18T18:13:43.907460+00:00",
+      "loadavg": [
+        "60.36",
+        "23.94",
+        "10.38"
+      ]
+    },
+    {
+      "utc": "2026-12-18T18:13:53.065899+00:00",
+      "loadavg": [
+        "51.85",
+        "23.32",
+        "10.33"
+      ]
+    },
+    {
+      "utc": "2026-12-18T18:14:13.400463+00:00",
+      "loadavg": [
+        "38.32",
+        "22.08",
+        "10.19"
+      ]
+    },
+    {
+      "utc": "2026-12-18T18:14:25.648426+00:00",
+      "loadavg": [
+        "32.66",
+        "21.61",
+        "10.23"
+      ]
+    },
+    {
+      "utc": "2026-12-18T18:14:56.134819+00:00",
+      "loadavg": [
+        "26.78",
+        "21.23",
+        "10.47"
+      ]
+    },
+    {
+      "utc": "2026-12-18T18:15:12.363378+00:00",
+      "loadavg": [
+        "24.16",
+        "20.93",
+        "10.54"
+      ]
+    },
+    {
+      "utc": "2026-12-18T18:15:34.180303+00:00",
+      "loadavg": [
+        "22.26",
+        "20.70",
+        "10.69"
+      ]
+    },
+    {
+      "utc": "2026-12-18T18:15:34.181627+00:00",
+      "loadavg": [
+        "22.26",
+        "20.70",
+        "10.69"
+      ]
+    }
+  ],
+  "runner_worker_pids": [
+    [
+      9540,
+      9537
+    ],
+    [
+      9726,
+      9725
+    ],
+    [
+      9890,
+      9889
+    ],
+    [
+      10009,
+      10011
+    ],
+    [
+      10359,
+      10364
+    ],
+    [
+      10807,
+      10809
+    ]
+  ],
+  "trial_order": [
+    [
+      "burst",
+      10,
+      11,
+      1,
+      "RR",
+      10
+    ],
+    [
+      "burst",
+      10,
+      11,
+      1,
+      "FCFS",
+      null
+    ],
+    [
+      "burst",
+      10,
+      11,
+      1,
+      "RR",
+      100
+    ],
+    [
+      "burst",
+      10,
+      11,
+      1,
+      "RR",
+      50
+    ],
+    [
+      "burst",
+      10,
+      11,
+      2,
+      "RR",
+      100
+    ],
+    [
+      "burst",
+      10,
+      11,
+      2,
+      "RR",
+      10
+    ],
+    [
+      "burst",
+      10,
+      11,
+      2,
+      "FCFS",
+      null
+    ],
+    [
+      "burst",
+      10,
+      11,
+      2,
+      "RR",
+      50
+    ],
+    [
+      "burst",
+      10,
+      29,
+      1,
+      "FCFS",
+      null
+    ],
+    [
+      "burst",
+      10,
+      29,
+      1,
+      "RR",
+      50
+    ],
+    [
+      "burst",
+      10,
+      29,
+      1,
+      "RR",
+      10
+    ],
+    [
+      "burst",
+      10,
+      29,
+      1,
+      "RR",
+      100
+    ],
+    [
+      "burst",
+      10,
+      29,
+      2,
+      "RR",
+      10
+    ],
+    [
+      "burst",
+      10,
+      29,
+      2,
+      "RR",
+      100
+    ],
+    [
+      "burst",
+      10,
+      29,
+      2,
+      "FCFS",
+      null
+    ],
+    [
+      "burst",
+      10,
+      29,
+      2,
+      "RR",
+      50
+    ],
+    [
+      "burst",
+      25,
+      11,
+      1,
+      "RR",
+      50
+    ],
+    [
+      "burst",
+      25,
+      11,
+      1,
+      "RR",
+      10
+    ],
+    [
+      "burst",
+      25,
+      11,
+      1,
+      "RR",
+      100
+    ],
+    [
+      "burst",
+      25,
+      11,
+      1,
+      "FCFS",
+      null
+    ],
+    [
+      "burst",
+      25,
+      11,
+      2,
+      "FCFS",
+      null
+    ],
+    [
+      "burst",
+      25,
+      11,
+      2,
+      "RR",
+      50
+    ],
+    [
+      "burst",
+      25,
+      11,
+      2,
+      "RR",
+      10
+    ],
+    [
+      "burst",
+      25,
+      11,
+      2,
+      "RR",
+      100
+    ],
+    [
+      "burst",
+      25,
+      29,
+      1,
+      "FCFS",
+      null
+    ],
+    [
+      "burst",
+      25,
+      29,
+      1,
+      "RR",
+      100
+    ],
+    [
+      "burst",
+      25,
+      29,
+      1,
+      "RR",
+      50
+    ],
+    [
+      "burst",
+      25,
+      29,
+      1,
+      "RR",
+      10
+    ],
+    [
+      "burst",
+      25,
+      29,
+      2,
+      "RR",
+      10
+    ],
+    [
+      "burst",
+      25,
+      29,
+      2,
+      "RR",
+      50
+    ],
+    [
+      "burst",
+      25,
+      29,
+      2,
+      "RR",
+      100
+    ],
+    [
+      "burst",
+      25,
+      29,
+      2,
+      "FCFS",
+      null
+    ],
+    [
+      "spread",
+      10,
+      11,
+      1,
+      "FCFS",
+      null
+    ],
+    [
+      "spread",
+      10,
+      11,
+      1,
+      "RR",
+      50
+    ],
+    [
+      "spread",
+      10,
+      11,
+      1,
+      "RR",
+      10
+    ],
+    [
+      "spread",
+      10,
+      11,
+      1,
+      "RR",
+      100
+    ],
+    [
+      "spread",
+      10,
+      11,
+      2,
+      "RR",
+      50
+    ],
+    [
+      "spread",
+      10,
+      11,
+      2,
+      "FCFS",
+      null
+    ],
+    [
+      "spread",
+      10,
+      11,
+      2,
+      "RR",
+      100
+    ],
+    [
+      "spread",
+      10,
+      11,
+      2,
+      "RR",
+      10
+    ],
+    [
+      "spread",
+      10,
+      29,
+      1,
+      "RR",
+      50
+    ],
+    [
+      "spread",
+      10,
+      29,
+      1,
+      "RR",
+      10
+    ],
+    [
+      "spread",
+      10,
+      29,
+      1,
+      "FCFS",
+      null
+    ],
+    [
+      "spread",
+      10,
+      29,
+      1,
+      "RR",
+      100
+    ],
+    [
+      "spread",
+      10,
+      29,
+      2,
+      "RR",
+      50
+    ],
+    [
+      "spread",
+      10,
+      29,
+      2,
+      "FCFS",
+      null
+    ],
+    [
+      "spread",
+      10,
+      29,
+      2,
+      "RR",
+      10
+    ],
+    [
+      "spread",
+      10,
+      29,
+      2,
+      "RR",
+      100
+    ],
+    [
+      "spread",
+      25,
+      11,
+      1,
+      "RR",
+      100
+    ],
+    [
+      "spread",
+      25,
+      11,
+      1,
+      "FCFS",
+      null
+    ],
+    [
+      "spread",
+      25,
+      11,
+      1,
+      "RR",
+      10
+    ],
+    [
+      "spread",
+      25,
+      11,
+      1,
+      "RR",
+      50
+    ],
+    [
+      "spread",
+      25,
+      11,
+      2,
+      "RR",
+      50
+    ],
+    [
+      "spread",
+      25,
+      11,
+      2,
+      "FCFS",
+      null
+    ],
+    [
+      "spread",
+      25,
+      11,
+      2,
+      "RR",
+      100
+    ],
+    [
+      "spread",
+      25,
+      11,
+      2,
+      "RR",
+      10
+    ],
+    [
+      "spread",
+      25,
+      29,
+      1,
+      "FCFS",
+      null
+    ],
+    [
+      "spread",
+      25,
+      29,
+      1,
+      "RR",
+      100
+    ],
+    [
+      "spread",
+      25,
+      29,
+      1,
+      "RR",
+      10
+    ],
+    [
+      "spread",
+      25,
+      29,
+      1,
+      "RR",
+      50
+    ],
+    [
+      "spread",
+      25,
+      29,
+      2,
+      "FCFS",
+      null
+    ],
+    [
+      "spread",
+      25,
+      29,
+      2,
+      "RR",
+      100
+    ],
+    [
+      "spread",
+      25,
+      29,
+      2,
+      "RR",
+      50
+    ],
+    [
+      "spread",
+      25,
+      29,
+      2,
+      "RR",
+      10
+    ],
+    [
+      "mixed",
+      10,
+      11,
+      1,
+      "FCFS",
+      null
+    ],
+    [
+      "mixed",
+      10,
+      11,
+      1,
+      "RR",
+      10
+    ],
+    [
+      "mixed",
+      10,
+      11,
+      1,
+      "RR",
+      100
+    ],
+    [
+      "mixed",
+      10,
+      11,
+      1,
+      "RR",
+      50
+    ],
+    [
+      "mixed",
+      10,
+      11,
+      2,
+      "RR",
+      100
+    ],
+    [
+      "mixed",
+      10,
+      11,
+      2,
+      "RR",
+      50
+    ],
+    [
+      "mixed",
+      10,
+      11,
+      2,
+      "FCFS",
+      null
+    ],
+    [
+      "mixed",
+      10,
+      11,
+      2,
+      "RR",
+      10
+    ],
+    [
+      "mixed",
+      10,
+      29,
+      1,
+      "RR",
+      10
+    ],
+    [
+      "mixed",
+      10,
+      29,
+      1,
+      "RR",
+      50
+    ],
+    [
+      "mixed",
+      10,
+      29,
+      1,
+      "FCFS",
+      null
+    ],
+    [
+      "mixed",
+      10,
+      29,
+      1,
+      "RR",
+      100
+    ],
+    [
+      "mixed",
+      10,
+      29,
+      2,
+      "RR",
+      10
+    ],
+    [
+      "mixed",
+      10,
+      29,
+      2,
+      "FCFS",
+      null
+    ],
+    [
+      "mixed",
+      10,
+      29,
+      2,
+      "RR",
+      100
+    ],
+    [
+      "mixed",
+      10,
+      29,
+      2,
+      "RR",
+      50
+    ],
+    [
+      "mixed",
+      25,
+      11,
+      1,
+      "RR",
+      10
+    ],
+    [
+      "mixed",
+      25,
+      11,
+      1,
+      "FCFS",
+      null
+    ],
+    [
+      "mixed",
+      25,
+      11,
+      1,
+      "RR",
+      50
+    ],
+    [
+      "mixed",
+      25,
+      11,
+      1,
+      "RR",
+      100
+    ],
+    [
+      "mixed",
+      25,
+      11,
+      2,
+      "FCFS",
+      null
+    ],
+    [
+      "mixed",
+      25,
+      11,
+      2,
+      "RR",
+      100
+    ],
+    [
+      "mixed",
+      25,
+      11,
+      2,
+      "RR",
+      50
+    ],
+    [
+      "mixed",
+      25,
+      11,
+      2,
+      "RR",
+      10
+    ],
+    [
+      "mixed",
+      25,
+      29,
+      1,
+      "RR",
+      50
+    ],
+    [
+      "mixed",
+      25,
+      29,
+      1,
+      "RR",
+      100
+    ],
+    [
+      "mixed",
+      25,
+      29,
+      1,
+      "FCFS",
+      null
+    ],
+    [
+      "mixed",
+      25,
+      29,
+      1,
+      "RR",
+      10
+    ],
+    [
+      "mixed",
+      25,
+      29,
+      2,
+      "FCFS",
+      null
+    ],
+    [
+      "mixed",
+      25,
+      29,
+      2,
+      "RR",
+      10
+    ],
+    [
+      "mixed",
+      25,
+      29,
+      2,
+      "RR",
+      50
+    ],
+    [
+      "mixed",
+      25,
+      29,
+      2,
+      "RR",
+      100
+    ]
+  ],
+  "worker_exit": "two EXIT:0 results and clean Runner shutdown for every session",
+  "finished_utc": "2026-12-18T18:15:34.181749+00:00"
+}

@@ -12,7 +12,9 @@ public:
     RunController(RunnerLink& link, QObject* parent = nullptr);
 
     RunState state() const { return state_; }
-    bool busy() const { return state_ == RunState::Running || state_ == RunState::Terminating; }
+    bool busy() const {
+        return state_ == RunState::Compiling || state_ == RunState::Running || state_ == RunState::Terminating;
+    }
 
 public slots:
     void start(const RunRequest& request);

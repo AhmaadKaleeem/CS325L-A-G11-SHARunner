@@ -4,14 +4,14 @@ A Linux desktop online judge for programming practice, automated code evaluation
 
 SHA Runner compiles and runs C, C++ and Python submissions under controlled limits, judges them against hidden test cases, and ranks contestants on a live scoreboard. It runs entirely on one machine. No server, account or network connection is needed.
 
-> **Status: design complete, implementation starting.** The architecture, wire protocol, state machines and test contracts are written and versioned in this repository. Application code and installable builds do not exist yet. See the [roadmap](docs/roadmap.md).
+> **Status: working Linux desktop integration under verification.** This checkout contains the Runner, Checker, Contest and Qt shell. See the [G11 traceability table](docs/academic/requirements-traceability.md) and [test evidence](docs/testing.md) for coverage and open acceptance checks.
 
 ## What it does
 
 - **Practice mode.** Write code in the editor, supply your own input and see output, CPU time and peak memory.
 - **Contest mode.** Submit against hidden test cases. Each submission gets its own isolated workspace, and results are compared with the expected output.
 - **Clear verdicts.** AC, WA, TLE, MLE, RE and CE for the program, and IE when the judge itself fails. Late, Cancelled and Interrupted submissions are reported separately and never score.
-- **Resource control.** CPU time, memory and process-count limits per run. TLE is decided by CPU time, so a busy machine gives no false TLE. An elapsed-time limit of `2 × limit + 1 s` stops programs that sleep. A refused allocation gives MLE.
+- **Resource control.** The Runner measures CPU time and resident memory. An elapsed-time guard also stops sleeping or blocked programs. Linux's task limit applies to the user account. See [limit policy](docs/process-management.md) for measurements and known limits.
 - **Concurrent judging.** Two execution slots run submissions in parallel while the rest queue.
 - **Live scoreboard.** ICPC-style ranking by problems solved, then penalty time, updated as verdicts arrive.
 - **Cancel and Clean Kill.** Stop a queued or running submission. The runner terminates the whole process group, escalates to a forced kill after a 500 ms grace period, and reports how many processes were cleaned up.
@@ -47,10 +47,69 @@ Read the full design in [architecture](docs/architecture.md).
 ## Requirements
 
 - Linux with POSIX process, signal and FIFO support
-- Qt desktop toolkit and a C/C++ toolchain, with versions to be pinned before the first release
-- A C/C++ compiler and a Python interpreter on the judging machine, for the languages you want to judge
+- CMake 3.20+, a C11 and C++17 toolchain, and Python 3
+- Qt 6 Widgets and Qt Test for the desktop application and its tests
+- An unprivileged Linux user and a kernel that supports the Runner's Linux process and file APIs
 
-Exact versions and the build command are tracked in the [decision register](docs/decisions.md) and will be published with the first build.
+From the repository root in Linux or WSL Ubuntu:
+
+```sh
+cmake -S . -B build
+cmake --build build -j4
+ctest --test-dir build --output-on-failure
+./build/sharunner-gui ./checker/problems
+```
+
+Builds without Qt provide the command-line services. Stop any running judge session before running tests that use `/tmp/sharunner`. Use [the integration commands](docs/testing.md) to test only the service boundaries.
+
+## Repository layout
+
+One folder holds each module. Each folder has its own build file and tests.
+
+| Folder | Module | Owner | Build target | Test names (`ctest -R`) |
+|---|---|---|---|---|
+| `src/runner/` | Compiler and Runner | Ahmad | `sharunner-runner` | `runner_`, `execute`, `prepare`, `signals`, `resource_monitor` |
+| `checker/` | Checker and Test Manager | Haris | `sharunner-checker`, `sha-compare` | `compare`, `engine`, `cache`, `service`, `panel`, `exp02` |
+| `ipc/` | Shared IPC library | Haris | `sharunner_ipc` | `codec`, `framer`, `writer`, `fifo`, `contract` (build `ipc/` on its own) |
+| `contest/` | Contest and Scoreboard | Sherbaz | `sharunner-contest`, `sha-score` | `score`, `score_cli`, `contest_service` |
+| `src/gui/` | Qt desktop app | Sherbaz | `sharunner-gui` | `shell`, `runcode`, `runcode_integration`, `runcode_extra` |
+| `xv6/` | xv6 system call patches | all three | not part of the CMake build | see "xv6 patches" |
+| `experiments/` | Experiments EXP-01 to EXP-03 | one per member | Python 3 scripts | `test_verify_results.py` in each folder |
+| `tests/` | Cross-module tests | all | none | `runner_checker`, `full_stack` |
+| `docs/` | Design and course documents | all | none | `docs/contract-tests/verify.py` |
+
+## Build and run one module
+
+Build one module with its target. Run its tests with `ctest -R`.
+
+```sh
+cmake -S . -B build
+cmake --build build --target sharunner-runner -j4
+ctest --test-dir build -R runner --output-on-failure
+```
+
+Replace `sharunner-runner` and `runner` with a target and a test name from the table.
+
+The Qt app starts the three services and gives them a session token. Start the services with the app, not by hand:
+
+```sh
+./build/sharunner-gui ./checker/problems
+```
+
+The experiments need only Python 3 and the Runner. See the `README.md` in each `experiments/exp0N` folder for the exact command.
+
+## xv6 patches
+
+The xv6 target is [xv6-riscv](https://github.com/mit-pdos/xv6-riscv) at commit `fa2ddcb7ca87a77af579380a6eafd5aff163b44f`. Each patch adds one system call and one test program. `combined.patch` holds all three.
+
+| Patch | System call | Test program | Status |
+|---|---|---|---|
+| `xv6/getcputicks.patch` | `getcputicks()` | `tickstest` | Present |
+| `xv6/getforkcount.patch` | `getforkcount()` | `forkcnttest` | Present |
+| `xv6/getrunnablecount.patch` | `getrunnablecount()` | `runqtest` | Present |
+| `xv6/combined.patch` | all three | all three | Present, tested on 1 to 3 harts |
+
+See [xv6/README.md](xv6/README.md) for the apply and test steps.
 
 ## Documentation
 

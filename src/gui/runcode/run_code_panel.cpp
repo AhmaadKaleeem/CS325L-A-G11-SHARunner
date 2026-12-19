@@ -241,18 +241,20 @@ void RunCodePanel::showStatus(RunState state, Verdict verdict) {
 
 void RunCodePanel::onState(RunState state) {
     state_ = state;
-    const bool busy = state == RunState::Running || state == RunState::Terminating;
+    const bool working = state == RunState::Compiling || state == RunState::Running;
+    const bool busy = working || state == RunState::Terminating;
     language_->setEnabled(!busy);
     editor_->setReadOnly(busy);
     input_->setReadOnly(busy);
-    cancel_->setEnabled(state == RunState::Running);
+    cancel_->setEnabled(working);
     cancel_->setText(state == RunState::Terminating ? QStringLiteral("Stopping…") : QStringLiteral("Cancel run"));
     cancel_->setVisible(busy);
     updateRunEnabled();
-    dot_->setVisible(state == RunState::Running);
-    if (state == RunState::Running && !reducedMotion()) pulse_->start();
+    dot_->setVisible(working);
+    if (working && !reducedMotion()) pulse_->start();
     else pulse_->stop();
-    if (state == RunState::Running) {
+    // Clear the old result when the run starts. The move from Compiling to Running keeps the empty panel.
+    if (state == RunState::Compiling) {
         output_->clear();
         errors_->clear();
         errorsBox_->hide();

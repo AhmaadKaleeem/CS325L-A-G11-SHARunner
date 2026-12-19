@@ -103,7 +103,7 @@ Two cues only. Both turn off when the OS asks for reduced motion.
 - Memory is peak memory in KB with thousands separators.
 - Before and during a run, both show "-". The panel shows final values only.
 - A time-limit result reads "1,003 ms of 1,000 ms limit". A memory-limit result reads "65,700 KB of 65,536 KB limit".
-- Output is not streamed. The status stays "Running…" until the result arrives.
+- Output is not streamed. The status shows "Compiling…", then "Running…" after `CUSTOM_COMPILED`, until the result arrives.
 
 ### States
 
@@ -116,6 +116,7 @@ Two cues only. Both turn off when the OS asks for reduced motion.
 | Finished (exit 0) | Finished | Run | Output and metrics |
 | Time limit exceeded | Time limit exceeded | Run | Output and metrics |
 | Memory limit exceeded | Memory limit exceeded | Run | Output and metrics |
+| Output limit exceeded | Output limit exceeded | Run | First part of the output and metrics |
 | Runtime error | Runtime error | Run | Output and metrics |
 | Compile error | Compile error | Run | Errors in the strip. Metrics "-" |
 | Cancelled | Cancelled | Run | Metrics "-" |
@@ -139,6 +140,7 @@ Custom runs have no Accepted or Wrong Answer verdict. The status "Finished" repl
 - Cleanup failed: "Could not confirm the program stopped. Restart SHA Runner."
 - Cancel with nothing running: "This run already ended."
 - Output cut: "Output stopped at {n} KB. Print less output, then run again."
+- Output limit: "Output limit exceeded. Your program wrote more than 8 MiB, so it was stopped. The first part of the output is shown. Print less output, then run again."
 
 ## Qt structure
 
@@ -173,7 +175,7 @@ Ahmad reports that Sherbaz and Haris agreed on 18 December 2026 to these items. 
 1. A `CUSTOM_COMPILED` event from the Runner, so the panel can show Compiling and Running as separate states.
 2. The output cap of 256 KiB and the input cap of 1 MiB.
 
-The Runner and the panel do not send or use `CUSTOM_COMPILED` yet. Add it to `docs/ipc-protocol.md`, the Runner, the controller and the tests together.
+The Runner sends `CUSTOM_COMPILED` and the panel uses it. See "Custom run status" in `docs/ipc-protocol.md`.
 
 ## Open items for the owners
 
@@ -184,7 +186,7 @@ The Runner and the panel do not send or use `CUSTOM_COMPILED` yet. Add it to `do
 ## Built state
 
 - Code: `src/gui/runcode/`. Targets: `runcode` (library), `sharunner-runcode` (stand-alone window), `runcode_test` and `runcode_integration_test`. CMake builds them only when Qt 6 Widgets is found.
-- **One Running state.** The protocol has no event between compile and run for a custom job. The panel shows one "Running…" state, not separate Compiling and Running states. A `CUSTOM_COMPILED` event from the Runner would allow both. The owners agreed to add it. See "Agreed with the owners".
+- **Compiling and Running.** The panel shows "Compiling…" from the click. It shows "Running…" when `CUSTOM_COMPILED` arrives. A compile error ends the run from Compiling with `CUSTOM_CE`. Cancel works in both states.
 - The Runner now implements `CUSTOM`. The panel removes `stage/<id>/` and `run/<id>/` after it reads the result.
-- **Output limit.** The panel shows the first 256 KiB of the output. The Runner stops a program that writes more than 8 MiB and reports IE. The panel then shows "Internal error". A separate output-limit verdict is an open item.
+- **Output limit.** The panel shows the first 256 KiB of the output. The Runner stops a custom program that writes more than 8 MiB and reports `OLE`. The panel then shows "Output limit exceeded" and the first 256 KiB of the output.
 - Reduced motion: set `SHARUNNER_REDUCED_MOTION=1` to stop the running-dot pulse.

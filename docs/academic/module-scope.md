@@ -203,9 +203,9 @@ See [optional research](../research/README.md).
 | R1 to R4 | Runner implementation verified in WSL. Shared integration and rubric approvals pending. | Runner demo ready |
 | R5 | Two Runner slots verified over real FIFOs in WSL. Integrated CT-13 pending. | Runner demo ready |
 | R6 | Live experiment and graphs for review under DEC-09. | review pending |
-| R7 | Implementation pending. | no |
+| R7 | Run Code panel built and wired into the Qt shell. See the live Runner integration tests. | Runner demo ready |
 | X1 | Implementation pending. | no |
-| G1, G2, G3 | Direct-child shutdown and Runner FIFO tests available. Group acceptance pending. | partial |
+| G1, G2, G3 | Group cancellation, judging and coordinated shutdown are implemented. See test evidence for verified scenarios. EXP-04 and remaining fault acceptance checks are open. | partial |
 | RS | not started | no |
 
 See the [test evidence](../testing.md) for the verified Runner scope.

@@ -95,13 +95,13 @@ void RunController::start(const RunRequest& request) {
         finish(outcome);
         return;
     }
-    setState(RunState::Running);
+    setState(RunState::Compiling);
     link_.send(QStringLiteral("CUSTOM|%1|%2|%3|%4|%5|%6")
                    .arg(id_, request.language, source, input).arg(request.timeLimitMs).arg(request.memoryLimitKb));
 }
 
 void RunController::cancel() {
-    if (state_ != RunState::Running || id_.isEmpty()) return;
+    if ((state_ != RunState::Compiling && state_ != RunState::Running) || id_.isEmpty()) return;
     cancelRequested_ = true;
     setState(RunState::Terminating);
     link_.send(QStringLiteral("CANCEL|%1|%2").arg(id_, newId()));
@@ -129,9 +129,12 @@ void RunController::onDown() {
 void RunController::onFrame(const QStringList& f) {
     if (id_.isEmpty() || f.size() < 2 || f[1] != id_) return;  // stale or foreign frame
 
-    if (f[0] == QLatin1String("LIMIT") && f.size() == 4) {
+    if (f[0] == QLatin1String("CUSTOM_COMPILED") && f.size() == 2) {
+        // Only the first frame after a compile moves the run on. A cancel or a repeat changes nothing.
+        if (state_ == RunState::Compiling) setState(RunState::Running);
+    } else if (f[0] == QLatin1String("LIMIT") && f.size() == 4) {
         limitHit_ = f[3] == QLatin1String("TLE") ? Verdict::TimeLimit : Verdict::MemoryLimit;
-        if (state_ == RunState::Running) setState(RunState::Terminating);
+        if (state_ == RunState::Compiling || state_ == RunState::Running) setState(RunState::Terminating);
     } else if (f[0] == QLatin1String("CUSTOM_CE") && f.size() == 3) {
         RunOutcome outcome;
         outcome.verdict = Verdict::CompileError;
@@ -158,6 +161,7 @@ void RunController::onFrame(const QStringList& f) {
             outcome.verdict = numeric && outcome.signal > 0 ? Verdict::RuntimeError : Verdict::InternalError;
         } else if (code == QLatin1String("TLE")) outcome.verdict = Verdict::TimeLimit;
         else if (code == QLatin1String("MLE")) outcome.verdict = Verdict::MemoryLimit;
+        else if (code == QLatin1String("OLE")) outcome.verdict = Verdict::OutputLimit;
         else outcome.verdict = Verdict::InternalError;
         finish(outcome);
     } else if (f[0] == QLatin1String("CLEANUP") && f.size() == 6) {

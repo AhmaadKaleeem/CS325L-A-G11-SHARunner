@@ -13,7 +13,7 @@ ulimit -n 1024
 stage() {  # name, cmake flags...
     local name=$1; shift
     cmake -S "$root" -B "$gate/$name" "$@" >/dev/null
-    cmake --build "$gate/$name" -j"$(nproc)" 2>&1 | grep -E "error|warning" || true
+    cmake --build "$gate/$name" -j"$(nproc)"
 }
 
 echo "== plain build, all fast tests"

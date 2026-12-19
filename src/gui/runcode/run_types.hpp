@@ -2,11 +2,11 @@
 #include <QString>
 
 // What the panel knows about a custom run. See docs/run-code-panel.md.
-enum class RunState { Idle, Running, Terminating, Done, Unavailable };
+enum class RunState { Idle, Compiling, Running, Terminating, Done, Unavailable };
 
 enum class Verdict {
     None, Finished, TimeLimit, MemoryLimit, RuntimeError, CompileError, InternalError,
-    Cancelled, CleanupFailed, RunnerStopped, InputTooLarge
+    Cancelled, CleanupFailed, RunnerStopped, InputTooLarge, OutputLimit
 };
 
 struct RunRequest {

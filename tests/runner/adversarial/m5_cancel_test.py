@@ -89,8 +89,9 @@ class Cancel(Base):
         hold = [self.submit(i + 1) for i in range(2)]
         self.compiled(2)
         for sid in hold: self.run_one(sid, 1, 'ok', HOLD_SECONDS)
+        time.sleep(0.5)  # Both jobs hold the slots. The next SUB must wait in the queue.
         late = self.submit(50)
-        time.sleep(0.3)
+        time.sleep(0.2)
         self.cancel(late)
         frames = self.s.reply.all(6)
         got = {f[1] for f in frames if f[0] == 'COMPILED'}
@@ -118,7 +119,9 @@ class Cancel(Base):
         got = {f[1] for f in res}
         # A victim may finish before the cancel arrives. A survivor must always finish.
         self.assertTrue(survivors <= got, f'{len(survivors - got)} survivors lost')
-        self.assertLessEqual(max_overlap([self.interval(f) for f in res]), MAX_ACTIVE_JOBS)
+        # CANCEL removes the output of a victim that had already finished, so skip those files.
+        self.assertLessEqual(max_overlap([self.interval(f) for f in res if f[1] in survivors or os.path.exists(f[6])]),
+                             MAX_ACTIVE_JOBS)
         self.assertTrue(self.s.alive())
         # Slots still work.
         t = [self.submit(500 + i) for i in range(4)]

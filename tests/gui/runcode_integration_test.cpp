@@ -77,7 +77,7 @@ private slots:
         QSignalSpy done(controller_, &RunController::finished);
         controller_->start(cpp("#include <unistd.h>\nint main(){sleep(60);}", {}, 5000));
         QTest::qWait(2000);
-        QCOMPARE(controller_->state(), RunState::Running);
+        QTRY_COMPARE_WITH_TIMEOUT(controller_->state(), RunState::Running, 15000);
         controller_->cancel();
         QCOMPARE(controller_->state(), RunState::Terminating);
         QVERIFY(done.wait(10000));

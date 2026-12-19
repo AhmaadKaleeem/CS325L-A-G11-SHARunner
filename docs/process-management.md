@@ -14,13 +14,16 @@ M5 uses a separate execution helper for each active job. Each helper adopts and 
 
 ## Process isolation (jail)
 
-Each execution helper enters a user namespace and a PID namespace before it starts the program. The helper starts a small init process as PID 1 of the jail. The init process starts the program as PID 2 and passes its exit status and resource use back to the helper. The program has normal signal behaviour.
+Each execution helper enters a user namespace and a PID namespace before it starts the program. The helper starts a small init process as PID 1 of the jail. Init also gets its own mount namespace. The init process starts the program as PID 2 and passes its exit status and resource use back to the helper. The program has normal signal behaviour.
 
 - The program cannot see or signal the helper, the Runner or other jobs. Their PIDs do not exist in the jail.
 - When init exits, the kernel kills every other process of the jail. A descendant that calls `setsid` or `setpgid` cannot outlive the job. A fork bomb ends with the deadline.
 - The user namespace maps the user to itself. The program gets no capability and no new privilege.
-- The Runner checks at start that a jail is available. It prints a warning if not. It then uses the process-group and subreaper cleanup that the next section describes, and the isolation guarantees do not hold. Set `SHARUNNER_REQUIRE_JAIL=1` to make the Runner refuse to start without a jail.
-- The monitor sums resident memory over the program and its descendants. It reads `task/*/children`, which needs `CONFIG_PROC_CHILDREN`. It reads at most 256 processes per sample.
+- The mount namespace has a private `/proc` that shows only the jail. A small tmpfs hides the session directory. Only the own workspace `run/<id>` stays visible, at the same path. The program cannot read `tests/` or `stage/`, cannot open the session FIFOs and cannot see or change the workspace or output of another submission. `/tmp` stays shared, because the compiler needs it.
+- The program does not inherit the environment of the Runner. It gets `PATH`, `HOME` (the workspace), `LANG=C.UTF-8` and `PYTHONDONTWRITEBYTECODE=1`.
+- Each program and compiler gets `RLIMIT_FSIZE` of 16 MiB and `RLIMIT_CORE` of 0. A write past the file limit raises SIGXFSZ and the verdict is `SIG:25`. In Python the write fails with an exception.
+- The Runner checks at start that a jail is available. The check includes the mount namespace and a private `/proc`. It prints a warning if not. It then uses the process-group and subreaper cleanup that the next section describes, and the isolation guarantees do not hold. Set `SHARUNNER_REQUIRE_JAIL=1` to make the Runner refuse to start without a jail.
+- The monitor sums resident memory over the program and its descendants. It reads `task/*/children`, which needs `CONFIG_PROC_CHILDREN`. It reads at most 1024 processes per sample, and it reads each `children` file to its end. It opens one process directory at a time, so a large tree does not use the descriptors of the Runner.
 
 Tests: `runner_isolation` runs the signal attacks and a fork bomb. The evidence is the CTest result and the fork-bomb time of about 2.5 s with no leftover process.
 
@@ -46,8 +49,12 @@ Each helper confirms the program's process group at startup. It sends SIGTERM at
 
 The monitor also compares sampled resident memory with the limit. If it is over the limit, the program is terminated at once and the Runner reports MLE. A short peak between two 50 ms samples is still found afterwards by the peak from `wait4()`.
 
-- Keep `RLIMIT_CPU` as a whole-second backstop. The sampled CPU time decides TLE. Use measured CPU time to distinguish a limit from an unrelated SIGXCPU. The compiler has a 10 s wall budget. Compiler crashes and limit failures use the Runner infrastructure error path.
+- Keep `RLIMIT_CPU` as a whole-second backstop. The sampled CPU time decides TLE. Use measured CPU time to distinguish a limit from an unrelated SIGXCPU. The compiler has a 10 s wall budget. A compile that a limit or a signal ends (time, memory, file size, crash) is CE, and the diagnostic ends with a line such as `Compile stopped: time limit`. The diagnostic is cut to 64 KiB. Only a failure to start the compiler or to make files is IE.
 - Treat `RLIMIT_AS` as virtual address-space protection. Propose a separate headroom setting from the judging RSS threshold. Define MLE on credible monitored RSS evidence. Report observed peak RSS via the reaper. A failed allocation or arbitrary signal alone cannot identify MLE. Monitor sampling and accounting do not provide group-wide peak memory. Validate against the approved lab corpus and document missed transient peaks.
+- The Runner ignores SIGXFSZ. A file limit that the launcher sets then gives EFBIG, and the job ends with IE. A judged program gets the default SIGXFSZ action back before `exec`.
+- The Runner writes the compiler messages itself and keeps at most 64 KiB. It adds a line when it cuts them.
+- If the launcher lowers the soft `RLIMIT_NOFILE` under the poll set of the Runner, `poll` gives EINVAL. The Runner then raises the soft limit to the hard limit and continues. A job that cannot get a descriptor ends with IE.
+- Mark every inherited descriptor close-on-exec before `exec`. Use `close_range()` (Linux 5.11). If the kernel returns ENOSYS or EINVAL, set the flag with `fcntl` on each descriptor up to the soft limit, at most 65536.
 - Apply `RLIMIT_NPROC` under an agreed unprivileged real UID. It limits that UID's extant tasks on Linux, with privilege exemptions and concurrent runs sharing the budget. Record the configured baseline and leave headroom for judge processes. It does not implement an exact per-submission descendant cap. [getrlimit(2)](https://man7.org/linux/man-pages/man2/getrlimit.2.html)
 
 The threaded service launches the isolated helper with `posix_spawn()`. The single-threaded helper uses `fork()`, applies the child limits, and calls `execvp()`. [signal-safety(7)](https://man7.org/linux/man-pages/man7/signal-safety.7.html)

@@ -20,7 +20,7 @@ namespace {
 constexpr int kControlFd = 3;
 constexpr int kInputFd = 4;
 constexpr int kOutputFd = 5;
-constexpr int kJobArgv = 9;
+constexpr int kJobArgv = 10;
 
 bool positive_number(const char* text, long& limit) {
     const string_view value(text);
@@ -61,6 +61,7 @@ int execution_host(int argc, char** argv) {
     bool input, output;
     if (!positive_number(argv[4], spec.tl_ms) || !positive_number(argv[5], spec.ml_kb) ||
         !flag(argv[6], spec.skip_task_limit) || !flag(argv[7], input) || !flag(argv[8], output) ||
+        !flag(argv[9], spec.report_output_limit) ||
         (input && !close_on_exec(kInputFd)) || (output && !close_on_exec(kOutputFd))) return 1;
     spec.dir = argv[0];
     spec.in_path = argv[1];

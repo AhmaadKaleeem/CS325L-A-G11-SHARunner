@@ -1,0 +1,3 @@
+Read two integers from one line and print their sum.
+
+Test 1 is a sample. The others are hidden.

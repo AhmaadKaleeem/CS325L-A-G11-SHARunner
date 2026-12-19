@@ -26,6 +26,9 @@ struct RunSpec {
     // program as PID 2. It passes the program's exit status out. When it exits, the kernel removes
     // every other process of the jail.
     bool jailed = false;
+    // A program that writes more than the output limit gets the result OLE and its output kept up to
+    // the limit. Without this flag the result is IE.
+    bool report_output_limit = false;
 
     // Control channel. Runs on the calling thread while the program runs.
     int control_fd = -1;                    // polled for input; -1: none
@@ -40,7 +43,7 @@ struct RunSpec {
 };
 
 struct RunResult {
-    std::string exit;  // EXIT:n, SIG:n, TLE, MLE or IE
+    std::string exit;  // EXIT:n, SIG:n, TLE, MLE, OLE or IE
     long cpu_ms;       // user + system CPU time
     long peak_kb;      // peak resident set size, KiB
     bool group_clean = true;  // no descendant of the program remained after cleanup
@@ -57,3 +60,9 @@ RunResult execute(const RunSpec& spec, RunnerSignals* signals = nullptr,
 
 // Service shutdown only, after all execution helpers were joined and reaped.
 bool clean_adopted_children();
+
+// Marks the descriptors from first up to, not including, end as close-on-exec. Uses
+// close_range() when the kernel has it (Linux 5.11). If close_range is missing or fails with
+// ENOSYS or EINVAL, it sets the flag on each descriptor. A closed descriptor is skipped. Calls
+// only async-signal-safe functions. try_close_range = false forces the fallback, for tests.
+bool mark_descriptors_cloexec(int first, int end, bool try_close_range = true);
