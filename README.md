@@ -62,6 +62,55 @@ ctest --test-dir build --output-on-failure
 
 Builds without Qt provide the command-line services. Stop any running judge session before running tests that use `/tmp/sharunner`. Use [the integration commands](docs/testing.md) to test only the service boundaries.
 
+## Repository layout
+
+One folder holds each module. Each folder has its own build file and tests.
+
+| Folder | Module | Owner | Build target | Test names (`ctest -R`) |
+|---|---|---|---|---|
+| `src/runner/` | Compiler and Runner | Ahmad | `sharunner-runner` | `runner_`, `execute`, `prepare`, `signals`, `resource_monitor` |
+| `checker/` | Checker and Test Manager | Haris | `sharunner-checker`, `sha-compare` | `compare`, `engine`, `cache`, `service`, `panel`, `exp02` |
+| `ipc/` | Shared IPC library | Haris | `sharunner_ipc` | `codec`, `framer`, `writer`, `fifo`, `contract` (build `ipc/` on its own) |
+| `contest/` | Contest and Scoreboard | Sherbaz | `sharunner-contest`, `sha-score` | `score`, `score_cli`, `contest_service` |
+| `src/gui/` | Qt desktop app | Sherbaz | `sharunner-gui` | `shell`, `runcode`, `runcode_integration`, `runcode_extra` |
+| `xv6/` | xv6 system call patches | all three | not part of the CMake build | see "xv6 patches" |
+| `experiments/` | Experiments EXP-01 to EXP-03 | one per member | Python 3 scripts | `test_verify_results.py` in each folder |
+| `tests/` | Cross-module tests | all | none | `runner_checker`, `full_stack` |
+| `docs/` | Design and course documents | all | none | `docs/contract-tests/verify.py` |
+
+## Build and run one module
+
+Build one module with its target. Run its tests with `ctest -R`.
+
+```sh
+cmake -S . -B build
+cmake --build build --target sharunner-runner -j4
+ctest --test-dir build -R runner --output-on-failure
+```
+
+Replace `sharunner-runner` and `runner` with a target and a test name from the table.
+
+The Qt app starts the three services and gives them a session token. Start the services with the app, not by hand:
+
+```sh
+./build/sharunner-gui ./checker/problems
+```
+
+The experiments need only Python 3 and the Runner. See the `README.md` in each `experiments/exp0N` folder for the exact command.
+
+## xv6 patches
+
+The xv6 target is [xv6-riscv](https://github.com/mit-pdos/xv6-riscv) at commit `fa2ddcb7ca87a77af579380a6eafd5aff163b44f`. Each patch adds one system call and one test program. `combined.patch` holds all three.
+
+| Patch | System call | Test program | Status |
+|---|---|---|---|
+| `xv6/getcputicks.patch` | `getcputicks()` | `tickstest` | Present |
+| `xv6/getforkcount.patch` | `getforkcount()` | `forkcnttest` | Present |
+| `xv6/getrunnablecount.patch` | `getrunnablecount()` | `runqtest` | Present |
+| `xv6/combined.patch` | all three | all three | Present, tested on 1 to 3 harts |
+
+See [xv6/README.md](xv6/README.md) for the apply and test steps.
+
 ## Documentation
 
 | Read this | To learn |
