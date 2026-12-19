@@ -1,9 +1,13 @@
 #include "gui/runcode/theme.hpp"
 
 #include <QApplication>
+#include <QDir>
+#include <QFileInfo>
 #include <QGuiApplication>
 #include <QPalette>
+#include <QSaveFile>
 #include <QSettings>
+#include <QStandardPaths>
 #include <QStyleHints>
 
 #include <cmath>
@@ -49,6 +53,22 @@ QTabBar::tab { background: {{surface}}; color: {{text_muted}}; padding: 6px 14px
                border-right: 1px solid {{divider}}; font-weight: 600; }
 QTabBar::tab:selected { background: {{bg}}; color: {{text}}; border-bottom: 2px solid {{primary_border}}; }
 QSplitter::handle { background: {{divider}}; }
+QFrame#contestCard { background: {{surface}}; border: 1px solid {{divider}}; border-radius: 12px; }
+QStackedWidget#contestPages, QStackedWidget#contestPages > QWidget { background: transparent; }
+QLabel#contestClock { font-size: 32px; font-weight: 650; }
+QLabel#contestHint { color: {{text_muted}}; }
+QLabel#contestHint[invalid="true"] { color: {{danger}}; }
+QPlainTextEdit#contestStatement { font-family: sans-serif; padding: 5px; }
+QLineEdit[invalid="true"] { border: 2px solid {{danger}}; }
+QProgressBar#contestProgress { background: {{editor_bg}}; border: 1px solid {{border}}; border-radius: 4px; }
+QProgressBar#contestProgress::chunk { background: {{primary_border}}; border-radius: 3px; }
+QPushButton[segment="true"] { padding: 3px 9px; }
+QPushButton[segment="true"]:checked { background: {{selection}}; color: {{selection_text}}; font-weight: 600; }
+QPushButton[segment="true"]:focus, QPushButton#run:focus { border: 2px solid {{focus_ring}}; }
+QComboBox { padding-right: 25px; }
+QComboBox::drop-down { subcontrol-origin: padding; subcontrol-position: center right; width: 22px; border: 0; }
+QComboBox QAbstractItemView { border: 1px solid {{border}}; padding: 3px; }
+QComboBox QAbstractItemView::item { min-height: 24px; padding: 2px 6px; }
 QLabel#statusPill { border-radius: 10px; padding: 1px 10px; min-height: 18px; font-weight: 600; }
 QLabel#lineNumbers { background: {{editor_bg}}; color: {{text_muted}}; font-family: monospace; font-size: 12px; }
 )qss";
@@ -62,6 +82,20 @@ const Pill kPills[] = {
     {"runtime_error", "#5E1F3D", "#FAFCF3", "#F7529F", "#240C17"},
     {"limit", "#1F4F5E", "#FAFCF3", "#52CFF7", "#0C1E24"},
 };
+
+QString chevron(bool dark, const QString& color) {
+    const QString cache = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
+    if (cache.isEmpty() || !QDir().mkpath(cache)) return {};
+    const QString path = QDir(cache).filePath(dark ? "combo-dark.svg" : "combo-light.svg");
+    if (QFileInfo::exists(path)) return path;
+    QSaveFile file(path);
+    const QByteArray svg = QStringLiteral(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"12\" height=\"8\" viewBox=\"0 0 12 8\">"
+        "<path d=\"m2 2 4 4 4-4\" fill=\"none\" stroke=\"%1\" stroke-width=\"1.5\" "
+        "stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>").arg(color).toUtf8();
+    if (!file.open(QIODevice::WriteOnly) || file.write(svg) != svg.size() || !file.commit()) return {};
+    return path;
+}
 
 double luminance(const QColor& c) {
     const auto channel = [](double v) { return v <= 0.03928 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4); };
@@ -96,6 +130,14 @@ QHash<QString, QString> tokens(bool dark) {
 
 QColor color(bool dark, const char* token) { return QColor(tokens(dark).value(QString::fromLatin1(token))); }
 
+void pill(bool dark, const QString& tone, QColor* bg, QColor* fg) {
+    const Pill* choice = &kPills[0];
+    for (const Pill& entry : kPills)
+        if (tone == QLatin1String(entry.tone)) choice = &entry;
+    *bg = QColor(dark ? choice->darkBg : choice->lightBg);
+    *fg = QColor(dark ? choice->darkFg : choice->lightFg);
+}
+
 QColor syntax(bool dark, const char* kind) {
     // Hues come from the golden-angle walk from 77 degrees: 247, 24.5, 194.5, 332.
     const QString name = QString::fromLatin1(kind);
@@ -112,6 +154,9 @@ QString stylesheet(bool dark) {
     QString sheet = QString::fromLatin1(kTemplate);
     const auto t = tokens(dark);
     for (auto it = t.cbegin(); it != t.cend(); ++it) sheet.replace("{{" + it.key() + "}}", it.value());
+    const QString arrow = chevron(dark, t.value("text"));
+    if (!arrow.isEmpty())
+        sheet += QStringLiteral("QComboBox::down-arrow { image: url(\"%1\"); width: 12px; height: 8px; }\n").arg(arrow);
     for (const Pill& p : kPills)
         sheet += QStringLiteral("QLabel#statusPill[tone=\"%1\"] { background: %2; color: %3; }\n")
                      .arg(QLatin1String(p.tone), QLatin1String(dark ? p.darkBg : p.lightBg),
@@ -153,6 +198,7 @@ void Theme::apply() {
     set(QPalette::Base, "editor_bg");
     set(QPalette::AlternateBase, "surface");
     set(QPalette::Text, "text");
+    set(QPalette::PlaceholderText, "text_muted");
     set(QPalette::Button, "surface");
     set(QPalette::ButtonText, "text");
     set(QPalette::Highlight, "selection");
