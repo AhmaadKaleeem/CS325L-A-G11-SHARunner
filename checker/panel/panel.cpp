@@ -152,6 +152,15 @@ ProblemsPanel::ProblemsPanel(const QString &problemsDir, QWidget *parent)
     if (problems.isEmpty()) showProblem(-1);
 }
 
+void ProblemsPanel::appendProblems(const QList<Problem>& inventory) {
+    for (const auto& problem : inventory) {
+        if (!list->findItems(problem.key, Qt::MatchExactly | Qt::MatchCaseSensitive).isEmpty()) continue;
+        problems.append(problem);
+        list->addItem(problem.key);
+    }
+    if (list->currentRow() < 0 && !problems.isEmpty()) list->setCurrentRow(0);
+}
+
 const Problem *ProblemsPanel::current() const {
     const int row = list->currentRow();
     return row >= 0 && row < problems.size() ? &problems[row] : nullptr;
