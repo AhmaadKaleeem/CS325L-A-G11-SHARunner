@@ -39,6 +39,30 @@
   <tr><td>Checker and Test Manager</td><td><code>sharunner-checker</code>, <code>sha-compare</code></td><td>Orders the tests, compares output and decides the verdict.</td></tr>
   <tr><td>Contest and Scoreboard</td><td><code>sharunner-contest</code>, <code>sha-score</code></td><td>Accepts submissions, enforces the deadline and ranks teams.</td></tr>
 </table>
+<svg xmlns="http://www.w3.org/2000/svg" width="600" viewBox="0 0 640 330" font-family="Times, serif" font-size="13">
+<defs><marker id="a" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9 z" fill="black"/></marker></defs>
+<rect width="640" height="330" fill="white"/>
+<rect x="190" y="16" width="260" height="50" fill="white" stroke="black" stroke-width="1.5"/>
+<text x="320" y="38" text-anchor="middle" font-weight="bold">Qt desktop app (sharunner-gui)</text>
+<text x="320" y="56" text-anchor="middle">Run Code, Problems, Contest, shutdown</text>
+<g stroke="black" stroke-dasharray="4,3" fill="none" marker-end="url(#a)">
+<path d="M230,66 L110,150"/><path d="M320,66 L320,150"/><path d="M410,66 L530,150"/></g>
+<text x="150" y="102" text-anchor="end">starts and watches</text>
+<g fill="white" stroke="black" stroke-width="1.5">
+<rect x="30" y="150" width="160" height="70"/><rect x="240" y="150" width="160" height="70"/><rect x="450" y="150" width="160" height="70"/></g>
+<g text-anchor="middle"><text x="110" y="177" font-weight="bold">Contest and</text><text x="110" y="193" font-weight="bold">Scoreboard</text><text x="110" y="211">sharunner-contest</text>
+<text x="320" y="177" font-weight="bold">Compiler and</text><text x="320" y="193" font-weight="bold">Runner</text><text x="320" y="211">sharunner-runner</text>
+<text x="530" y="177" font-weight="bold">Checker and</text><text x="530" y="193" font-weight="bold">Test Manager</text><text x="530" y="211">sharunner-checker</text></g>
+<g stroke="black" stroke-width="1.5" fill="none" marker-end="url(#a)">
+<path d="M190,172 L240,172"/><path d="M400,165 L450,165"/><path d="M450,205 L400,205"/>
+<path d="M530,220 L530,285 L110,285 L110,220"/></g>
+<text x="215" y="164" text-anchor="middle">SUB</text>
+<text x="425" y="141" text-anchor="middle" font-size="11">COMPILED, RES</text>
+<text x="425" y="222" text-anchor="middle">RUN</text>
+<text x="320" y="303" text-anchor="middle">VERDICT</text>
+<text x="320" y="322" text-anchor="middle" font-size="11">Four FIFOs in /tmp/sharunner/. One line per message.</text>
+</svg>
+
 <p>A submission follows this path. Contest sends <code>SUB</code> to the Runner. The Runner sends <code>COMPILED</code> to the Checker. The Checker sends <code>RUN</code> for each test and the Runner answers with <code>RES</code>. The Checker then sends <code>VERDICT</code> to Contest. The verdicts are AC, WA, TLE, MLE, RE, CE and IE. A failure of the judge itself is IE and never WA. More detail is in <code>docs/architecture.md</code>, <code>docs/ipc-protocol.md</code> and <code>docs/state-machines.md</code>.</p>
 
 <h2>2. Module 1, Compiler and Runner (Ahmad Kaleem Bhatti, 242820)</h2>
