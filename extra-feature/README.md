@@ -34,3 +34,7 @@ The message formats are in [the IPC protocol](../docs/ipc-protocol.md). The proc
 | `proctree` | A program that forks a tree is cleaned up completely |
 | `shell` | The Contest tab shows Cancelled and the cleaned count |
 | `full_stack` | Cancel through the real GUI, Contest, Runner and Checker |
+
+## Experiment
+
+EXP-04 measures the cleanup time. See [exp04/README.md](exp04/README.md). A program that ignores SIGTERM is cleaned up in about 515 ms. A program that obeys SIGTERM is cleaned up in 13 to 20 ms.
