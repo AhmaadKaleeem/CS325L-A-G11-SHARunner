@@ -1,0 +1,3 @@
+Push each opening bracket onto a stack. Match each closing bracket against the stack's top.
+
+Reject unmatched brackets. Use O(n) time and O(n) extra space.

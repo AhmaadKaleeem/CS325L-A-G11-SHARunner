@@ -1,0 +1,3 @@
+Read the line. Add one for each letter in AEIOU or aeiou.
+
+O(n) time and O(1) extra space beyond the input line.

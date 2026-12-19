@@ -1,3 +1,24 @@
-Read two integers from one line and print their sum.
+Sum 01
 
-Test 1 is a sample. The others are hidden.
+Read two integers on one line. Print their sum.
+
+**Constraints**
+Each integer is between -10^9 and 10^9.
+
+**Example 1**
+Input
+2 3
+Output
+5
+
+**Example 2**
+Input
+-7 7
+Output
+0
+
+**Example 3**
+Input
+0 -3
+Output
+-3

@@ -1,0 +1,3 @@
+Read the whole line, including spaces. Print its characters from last to first.
+
+O(n) time and O(n) space to hold the line.

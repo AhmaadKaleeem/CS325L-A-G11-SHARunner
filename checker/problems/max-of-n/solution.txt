@@ -1,0 +1,3 @@
+Start with the first integer as the maximum. Replace it when you read a larger integer.
+
+O(n) time and O(1) extra space when you read one integer at a time.

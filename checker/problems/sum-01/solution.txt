@@ -1,0 +1,3 @@
+Read both integers. Add them and print the result.
+
+O(1) time and O(1) extra space.
