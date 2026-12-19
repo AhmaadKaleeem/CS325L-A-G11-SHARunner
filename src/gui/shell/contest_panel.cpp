@@ -3,6 +3,7 @@
 #include "gui/runcode/code_editor.hpp"
 #include "gui/runcode/syntax_highlighter.hpp"
 #include "gui/runcode/theme.hpp"
+#include "gui/shell/contest_charts.hpp"
 #include "gui/shell/contest_controller.hpp"
 
 #include <QButtonGroup>
@@ -311,7 +312,7 @@ QWidget* ContestPanel::buildResults() {
     layout->setContentsMargins(12, 10, 12, 10);
     auto* views = new QButtonGroup(frame);
     layout->addLayout(segments(frame, views, {{"Standings", "contestStandings"}, {"Submissions", "contestSubmissions"},
-                                            {"Problems", "contestProblems"}}));
+                                            {"Problems", "contestProblems"}, {"Charts", "contestChartsTab"}}));
     auto* pages = new QStackedWidget(frame);
     pages->setObjectName("contestPages");
     layout->addWidget(pages, 1);
@@ -353,6 +354,8 @@ QWidget* ContestPanel::buildResults() {
     });
 
     pages->addWidget(buildProblems());
+    charts_ = new ContestCharts(controller_);
+    pages->addWidget(charts_);
     connect(views, &QButtonGroup::idClicked, pages, &QStackedWidget::setCurrentIndex);
     connect(this, &ContestPanel::solutionSent, views->button(1), &QAbstractButton::click);
     return frame;
@@ -386,6 +389,7 @@ QWidget* ContestPanel::buildProblems() {
 
 void ContestPanel::setDark(bool dark) {
     dark_ = dark;
+    charts_->setDark(dark);
     source_->setDark(dark);
     highlighter_->setDark(dark);
     QPalette palette = team_->lineEdit()->palette();

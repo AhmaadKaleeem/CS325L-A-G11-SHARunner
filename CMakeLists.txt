@@ -137,6 +137,7 @@ if(Qt6_FOUND)
         src/gui/shell/supervisor_link.cpp
         src/gui/shell/supervised_runner_link.cpp
         src/gui/shell/contest_controller.cpp
+        src/gui/shell/contest_charts.cpp
         src/gui/shell/contest_panel.cpp
         src/gui/shell/main_window.cpp)
     target_link_libraries(shell_ui PUBLIC runcode problems_panel Qt6::Widgets PRIVATE sharunner_ipc)

@@ -2,6 +2,7 @@
 #include "gui/runcode/run_controller.hpp"
 #include "gui/runcode/theme.hpp"
 #include "gui/shell/contest_controller.hpp"
+#include "gui/shell/contest_charts.hpp"
 #include "gui/shell/contest_panel.hpp"
 #include "gui/shell/main_window.hpp"
 #include "gui/shell/problem_store.hpp"
@@ -66,6 +67,7 @@ private slots:
     void durationPopup();
     void submitStartsEmpty();
     void updatesOnlyTheChangedSubmission();
+    void chartsUseContestResults();
     void contestPalette();
     void cancelRelaysToCheckerAndRunner();
     void checkerFeedLineBeforeRelease();
@@ -311,6 +313,45 @@ void ShellTest::updatesOnlyTheChangedSubmission() {
     update(250, QStringLiteral("Queued"), QStringLiteral("-"));
     QCOMPARE(history->currentRow(), 13);
     QCOMPARE(history->item(13, 0)->data(Qt::UserRole), selected);
+}
+
+void ShellTest::chartsUseContestResults() {
+    QTemporaryDir tmp;
+    FakeSupervisorLink sup(tmp.path());
+    ContestController controller(sup);
+    ContestPanel panel(controller);
+    panel.resize(900, 600);
+    panel.show();
+    const auto send = [&](const QByteArray& frame) {
+        emit sup.serviceLine(ServiceRole::Contest, frame);
+    };
+    auto* charts = panel.findChild<QWidget*>("contestCharts");
+    QVERIFY(charts);
+    panel.findChild<QPushButton*>("contestChartsTab")->click();
+    QVERIFY(charts->isVisible());
+    QTRY_COMPARE(charts->accessibleDescription(), QStringLiteral("No contest results yet."));
+
+    const QByteArray first(32, 'a'), second(32, 'b'), third(32, 'c'), fourth(32, 'd');
+    send("SUB_STATUS|" + first + "|alice|sum-01|c|Judged|AC|1/1");
+    send("SUB_STATUS|" + first + "|alice|sum-01|c|Judged|AC|1/1");
+    send("SUB_STATUS|" + second + "|alice|sum-01|c|Judged|AC|1/1");
+    send("SUB_STATUS|" + third + "|bob|sum-01|c|Judged|WA|0/1");
+    send("SUB_STATUS|" + fourth + "|bob|sum-01|c|Cancelled|-|0/0");
+    send("SUB_STATUS|" + QByteArray(32, 'e') + "|alice|other|c|Judged|AC|1/1");
+    send("SUB_STATUS|" + QByteArray(32, 'f') + "|bob|other|c|Judged|AC|1/1");
+    send("SCORE_ROW|1|alice|2|7|420000|sum-01:AC:0:0,other:AC:0:7");
+    send("SCORE_ROW|2|bob|1|20|70000|other:AC:0:1,sum-01:WA:1:0");
+    send("SCORE_END|2");
+
+    const auto data = collectContestChartData(controller.submissions(), controller.standings());
+    QCOMPARE(data.judged, 5);
+    QCOMPARE(data.verdictCounts.value("AC"), 4);
+    QCOMPARE(data.verdictCounts.value("WA"), 1);
+    QCOMPARE(data.solves, 3);
+    const QMap<qulonglong, int> expectedSolves{{0, 1}, {1, 1}, {7, 1}};
+    QCOMPARE(data.solvesByMinute, expectedSolves);
+    QTRY_COMPARE(charts->accessibleDescription(),
+                 QStringLiteral("AC: 4. WA: 1. Solves at minute 0: 1. Solves at minute 1: 2. Solves at minute 7: 3"));
 }
 
 void ShellTest::contestPalette() {
