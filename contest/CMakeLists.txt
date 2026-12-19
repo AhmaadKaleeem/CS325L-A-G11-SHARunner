@@ -32,6 +32,7 @@ if(BUILD_TESTING)
   find_package(Python3 REQUIRED COMPONENTS Interpreter)
 
   add_executable(test_score tests/test_score.c)
+  target_compile_options(test_score PRIVATE -UNDEBUG)
   target_link_libraries(test_score PRIVATE contest_score)
   add_test(NAME score COMMAND test_score)
 
