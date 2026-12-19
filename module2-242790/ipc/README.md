@@ -2,7 +2,7 @@
 
 Frame codec, line framer, bounded send queue and FIFO endpoints for all SHA Runner processes.
 Interface: [`include/sharunner/ipc.h`](include/sharunner/ipc.h). Wire rules (proposed):
-[`docs/ipc-protocol.md`](../docs/ipc-protocol.md). C11, usable from C++.
+[`docs/ipc-protocol.md`](../../docs/ipc-protocol.md). C11, usable from C++.
 
 ## Build and test (Linux)
 

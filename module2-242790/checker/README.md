@@ -62,7 +62,7 @@ installed (`qt6-base-dev`). The host passes every Checker stdout line to `feedLi
 dead service with `serviceError`; `panel.hpp` states the ordering it must keep with `RELEASE`.
 
 ```sh
-build/checker/panel/sharunner-panel-demo checker/problems
+build/checker/panel/sharunner-panel-demo module2-242790/checker/problems
 ```
 
 Sample tests show input, expected output, the program's output and the first differing line. Hidden
@@ -70,4 +70,4 @@ tests show only their result. This hides them in the display; it does not stop a
 running as the same user, from reading the published test files.
 
 The panel has been tested with recorded Checker lines, not yet inside the main window or with a real
-Runner. The cache experiment is in [experiment/](experiment/README.md).
+Runner. The cache experiment is in [graphs/exp02/](../../graphs/exp02/README.md).

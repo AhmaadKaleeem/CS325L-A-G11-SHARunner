@@ -12,8 +12,8 @@ paths (M1) and reads the files itself. Whether a simulation is enough is still a
 cmake -S checker -B build/checker -DCMAKE_BUILD_TYPE=Release
 cmake --build build/checker
 ctest --test-dir build/checker -R "cache|exp02" --output-on-failure
-build/checker/exp02 > checker/experiment/results/exp02.csv
-python3 checker/experiment/plot.py checker/experiment/results/exp02.csv checker/experiment/results
+build/checker/exp02 > graphs/exp02/results/exp02.csv
+python3 graphs/exp02/plot.py graphs/exp02/results/exp02.csv graphs/exp02/results
 ```
 
 The recorded run used GCC 15.2.0, Release, Ubuntu 26.04 on WSL 2 (kernel 6.18.58.1), Intel

@@ -16,7 +16,7 @@ import time
 from pathlib import Path
 
 ROOT = Path("/tmp/sharunner")
-CASES = Path(__file__).resolve().parents[2] / "docs" / "contract-tests" / "cases.json"
+CASES = Path(__file__).resolve().parents[3] / "docs" / "contract-tests" / "cases.json"
 SESSION = "c" * 32
 CHECKER, COMPARE = (str(Path(a).resolve()) for a in sys.argv[1:3])
 failures = 0

@@ -14,7 +14,7 @@ add_compile_definitions(_GNU_SOURCE)
 add_compile_options(-Wall -Wextra -Werror)
 
 if(NOT TARGET sharunner_ipc)
-  add_subdirectory(../ipc ipc)
+  add_subdirectory(../../module2-242790/ipc ipc)
 endif()
 
 add_library(contest_score STATIC src/score.c)

@@ -10,7 +10,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-CONTRACTS = Path(__file__).resolve().parents[2] / "docs" / "contract-tests"
+CONTRACTS = Path(__file__).resolve().parents[3] / "docs" / "contract-tests"
 CASES = ("CT-01", "CT-02")
 
 

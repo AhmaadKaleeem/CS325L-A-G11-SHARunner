@@ -19,15 +19,15 @@ Run from the repository root as a normal user in WSL Ubuntu:
 ```sh
 cmake -S . -B build-m2
 cmake --build build-m2 -j4
-python3 experiments/exp01/experiment.py --runner build-m2/sharunner-runner \
+python3 graphs/exp01/experiment.py --runner build-m2/sharunner-runner \
     --output build-m2/exp01-replay --cpus 0 2
-python3 experiments/exp01/verify_results.py build-m2/exp01-replay
+python3 graphs/exp01/verify_results.py build-m2/exp01-replay
 ```
 
 Use two available CPUs on separate cores. Choose a new output directory on each run. Render the charts with Python and Matplotlib on either host. The archived graphs use Matplotlib 3.11.1.
 
 ```sh
-python experiments/exp01/plot_results.py build-m2/exp01-replay
+python graphs/exp01/plot_results.py build-m2/exp01-replay
 ```
 
 ## Evidence files

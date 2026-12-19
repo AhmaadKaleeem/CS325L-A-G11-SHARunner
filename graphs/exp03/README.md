@@ -16,10 +16,10 @@ Each job has `est_len_ms = test_count * tl_ms` and `base_priority` in 1–5.
 ## Reproduce
 
 ```sh
-PYTHONPATH=experiments/exp03 python3 -m unittest experiments/exp03/test_verify_results.py
-python3 experiments/exp03/experiment.py --output experiments/exp03/results/wsl-run
-python3 experiments/exp03/verify_results.py experiments/exp03/results/wsl-run
-python3 experiments/exp03/plot_results.py experiments/exp03/results/wsl-run
+PYTHONPATH=graphs/exp03 python3 -m unittest graphs/exp03/test_verify_results.py
+python3 graphs/exp03/experiment.py --output graphs/exp03/results/wsl-run
+python3 graphs/exp03/verify_results.py graphs/exp03/results/wsl-run
+python3 graphs/exp03/plot_results.py graphs/exp03/results/wsl-run
 ```
 
 ## Results (200 jobs, mean across 3 seeds)

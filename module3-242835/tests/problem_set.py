@@ -11,7 +11,7 @@ import random
 import sys
 from pathlib import Path
 
-PROBLEMS_DIR = Path(__file__).resolve().parents[2] / "checker" / "problems"
+PROBLEMS_DIR = Path(__file__).resolve().parents[2] / "module2-242790" / "checker" / "problems"
 SAMPLES = 1  # Public tests in the judge
 
 
