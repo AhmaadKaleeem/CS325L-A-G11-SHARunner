@@ -1,0 +1,13 @@
+Prime test
+
+Read n. Print YES if n is a prime number. Print NO if it is not.
+
+Limits: 1 <= n <= 10^9.
+
+Sample input:
+1
+
+Sample output:
+NO
+
+Test 1 is a sample. The others are hidden.

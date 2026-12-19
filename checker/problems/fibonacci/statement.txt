@@ -1,0 +1,14 @@
+Fibonacci number
+
+The Fibonacci numbers start with F(0) = 0 and F(1) = 1. Each next number is the sum of the two before it.
+Read n and print F(n).
+
+Limits: 0 <= n <= 90. The answer fits in a signed 64-bit integer.
+
+Sample input:
+0
+
+Sample output:
+0
+
+Test 1 is a sample. The others are hidden.

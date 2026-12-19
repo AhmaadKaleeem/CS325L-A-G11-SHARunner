@@ -1,0 +1,14 @@
+GCD and LCM
+
+Read two positive integers a and b on one line.
+Print their greatest common divisor and their least common multiple, separated by one space.
+
+Limits: 1 <= a, b <= 10^9. The least common multiple fits in a signed 64-bit integer.
+
+Sample input:
+12 18
+
+Sample output:
+6 36
+
+Test 1 is a sample. The others are hidden.

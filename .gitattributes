@@ -1,1 +1,3 @@
 *.sh text eol=lf
+checker/problems/** text eol=lf
+checker/problems/reverse-line/5.* whitespace=-blank-at-eol
