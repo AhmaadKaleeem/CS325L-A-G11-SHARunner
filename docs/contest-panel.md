@@ -19,6 +19,12 @@ Extend the length beyond elapsed time to reopen submissions. Existing submission
 Open **Standings** to view each team's rank, solved count and penalty. Green cells show solve time in minutes.
 Red cells show wrong attempts. New problem columns appear at the end.
 
+## Read the charts
+
+Open **Charts** to see verdict counts and cumulative solves for the current contest.
+Verdict counts include each judged submission. Queued, late, cancelled and interrupted entries stay outside the counts.
+Solves over time uses the contest minute recorded by the scorer. Each solved team and problem pair contributes once.
+
 ## Add a problem
 
 Open **Problems** and select **New problem…**. Enter a unique key, title and statement.

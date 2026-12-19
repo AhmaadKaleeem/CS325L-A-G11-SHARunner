@@ -4,6 +4,7 @@
 #include <QWidget>
 
 class CodeEditor;
+class ContestCharts;
 class ContestController;
 class QComboBox;
 class QLabel;
@@ -50,6 +51,7 @@ private:
     void onBrowseFile();
 
     ContestController& controller_;
+    ContestCharts* charts_;
     bool dark_ = false;
     QString language_ = QStringLiteral("c");
     QStringList problemColumns_;
