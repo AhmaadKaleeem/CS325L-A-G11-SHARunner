@@ -20,6 +20,7 @@ class ProblemsPanel : public QWidget {
 
 public:
     explicit ProblemsPanel(const QString &problemsDir, QWidget *parent = nullptr);
+    void appendProblems(const QList<Problem>& inventory);
 
 public slots:
     void feedLine(const QByteArray &line);       // without the LF; unknown lines are ignored
