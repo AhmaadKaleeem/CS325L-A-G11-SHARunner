@@ -8,13 +8,30 @@
 #include <QStringList>
 
 #include <algorithm>
+#include <iterator>
 
 using namespace std;
 
 namespace {
 
 constexpr qint64 minuteMs = 60000;
-const QStringList verdicts = {"AC", "WA", "TLE", "MLE", "RE", "CE", "IE"};
+struct VerdictLabel {
+    QString code;
+    QString name;
+};
+const VerdictLabel verdicts[] = {
+    {"AC", "Accepted"},
+    {"WA", "Wrong Answer"},
+    {"TLE", "Time Limit Exceeded"},
+    {"MLE", "Memory Limit Exceeded"},
+    {"RE", "Runtime Error"},
+    {"CE", "Compilation Error"},
+    {"IE", "Internal Error"},
+};
+
+QString displayVerdict(const VerdictLabel& verdict) {
+    return QStringLiteral("%1 (%2)").arg(verdict.name, verdict.code);
+}
 
 void drawHeading(QPainter& painter, const QRect& area, const QString& title,
                  const QString& detail, const QColor& ink, const QColor& muted) {
@@ -32,11 +49,19 @@ void drawHeading(QPainter& painter, const QRect& area, const QString& title,
 
 }
 
+QString contestVerdictKey() {
+    QStringList labels;
+    for (const auto& verdict : verdicts) labels << displayVerdict(verdict);
+    return labels.join(QStringLiteral(", "));
+}
+
 ContestChartData collectContestChartData(const QList<SubmissionEntry>& submissions,
                                          const QList<StandingsRow>& standings) {
     ContestChartData data;
     for (const auto& entry : submissions) {
-        if (entry.state != QLatin1String("Judged") || !verdicts.contains(entry.verdict)) continue;
+        if (entry.state != QLatin1String("Judged")) continue;
+        const auto known = [&entry](const VerdictLabel& verdict) { return verdict.code == entry.verdict; };
+        if (none_of(begin(verdicts), end(verdicts), known)) continue;
         ++data.verdictCounts[entry.verdict];
         ++data.judged;
     }
@@ -76,13 +101,15 @@ void ContestCharts::refreshData() {
     dirty_ = false;
     QStringList summary;
     for (const auto& verdict : verdicts) {
-        const int count = data_.verdictCounts.value(verdict);
-        if (count > 0) summary << QStringLiteral("%1: %2").arg(verdict).arg(count);
+        const int count = data_.verdictCounts.value(verdict.code);
+        if (count > 0) summary << QStringLiteral("%1, %2").arg(displayVerdict(verdict)).arg(count);
     }
     int cumulative = 0;
     for (auto it = data_.solvesByMinute.cbegin(); it != data_.solvesByMinute.cend(); ++it) {
         cumulative += it.value();
-        summary << QStringLiteral("Solves at minute %1: %2").arg(it.key()).arg(cumulative);
+        const QString phrase = cumulative == 1 ? QStringLiteral("%1 solve at minute %2")
+                                               : QStringLiteral("%1 solves at minute %2");
+        summary << phrase.arg(cumulative).arg(it.key());
     }
     setAccessibleDescription(summary.isEmpty() ? QStringLiteral("No contest results yet.")
                                                 : summary.join(QStringLiteral(". ")));
@@ -110,29 +137,36 @@ void ContestCharts::paintEvent(QPaintEvent*) {
 void ContestCharts::drawVerdicts(QPainter& painter, const QRect& area) const {
     const QColor ink = theme::color(dark_, "text");
     const QColor muted = theme::color(dark_, "text_muted");
-    const QString detail = data_.judged > 0 ? QStringLiteral("%1 judged").arg(data_.judged)
-                                            : QStringLiteral("No judged submissions yet.");
+    const QString detail = data_.judged == 1 ? QStringLiteral("1 submission judged")
+        : data_.judged > 1 ? QStringLiteral("%1 submissions judged").arg(data_.judged)
+                           : QStringLiteral("No judged submissions yet.");
     drawHeading(painter, area, QStringLiteral("Verdict Counts"), detail, ink, muted);
     if (data_.judged == 0) return;
 
     const int peak = *max_element(data_.verdictCounts.cbegin(), data_.verdictCounts.cend());
     const int rowHeight = min(30, (area.height() - 45) / int(data_.verdictCounts.size()));
-    const int trackWidth = area.width() - 86;
+    int labelWidth = 0;
+    for (const auto& verdict : verdicts) {
+        if (data_.verdictCounts.contains(verdict.code))
+            labelWidth = max(labelWidth, painter.fontMetrics().horizontalAdvance(displayVerdict(verdict)));
+    }
+    const int trackX = area.left() + labelWidth + 12;
+    const int trackWidth = max(1, area.right() - trackX - 44);
     const QColor track = theme::color(dark_, "bg");
     const QColor accepted = theme::color(dark_, "primary_border");
     const QColor other = theme::color(dark_, "border");
     int top = area.top() + 44;
     for (const auto& verdict : verdicts) {
-        const int count = data_.verdictCounts.value(verdict);
+        const int count = data_.verdictCounts.value(verdict.code);
         if (!count) continue;
         const int barHeight = min(13, rowHeight - 4);
-        const int trackX = area.left() + 40;
         const int barY = top + (rowHeight - barHeight) / 2;
         const int barWidth = max(1, qRound(double(trackWidth) * count / peak));
         painter.fillRect(QRect(trackX, barY, trackWidth, barHeight), track);
-        painter.fillRect(QRect(trackX, barY, barWidth, barHeight), verdict == QLatin1String("AC") ? accepted : other);
+        painter.fillRect(QRect(trackX, barY, barWidth, barHeight),
+                         verdict.code == QLatin1String("AC") ? accepted : other);
         painter.setPen(ink);
-        painter.drawText(QRect(area.left(), top, 37, rowHeight), Qt::AlignVCenter, verdict);
+        painter.drawText(QRect(area.left(), top, labelWidth, rowHeight), Qt::AlignVCenter, displayVerdict(verdict));
         painter.drawText(QRect(trackX + barWidth + 6, top, 40, rowHeight),
                          Qt::AlignVCenter, QString::number(count));
         top += rowHeight;
@@ -160,12 +194,13 @@ void ContestCharts::drawSolves(QPainter& painter, const QRect& area) const {
     painter.drawText(QRect(area.left(), plot.top() - 8, 27, 16), Qt::AlignRight, QString::number(data_.solves));
     painter.drawText(QRect(area.left(), plot.bottom() - 8, 27, 16), Qt::AlignRight, QStringLiteral("0"));
     const QRect labels(plot.left() - 2, plot.bottom() + 7, plot.width() + 14, 18);
-    painter.drawText(labels, Qt::AlignLeft, QStringLiteral("0 min"));
-    painter.drawText(labels, Qt::AlignRight, QStringLiteral("%1 min").arg(end));
+    painter.drawText(labels, Qt::AlignLeft, QStringLiteral("0 minutes"));
+    painter.drawText(labels, Qt::AlignRight, end == 1 ? QStringLiteral("1 minute")
+                                                    : QStringLiteral("%1 minutes").arg(end));
     if (end >= 4) {
         const int midpoint = qRound(x(end / 2));
         painter.drawText(QRect(midpoint - 35, labels.top(), 70, labels.height()),
-                         Qt::AlignHCenter, QStringLiteral("%1 min").arg(end / 2));
+                         Qt::AlignHCenter, QStringLiteral("%1 minutes").arg(end / 2));
     }
 
     QPainterPath trace(QPointF(x(0), y(0)));

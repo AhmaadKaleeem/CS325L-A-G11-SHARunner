@@ -199,7 +199,7 @@ void ShellTest::scoreboardAndHistoryUpdate() {
     QCOMPARE(panel.scoreboardTable()->item(0, 2)->text(), QStringLiteral("1"));
     QCOMPARE(panel.scoreboardTable()->item(0, 3)->text(), QStringLiteral("12"));
     QCOMPARE(panel.scoreboardTable()->horizontalHeaderItem(4)->text(), QStringLiteral("Sum 01"));
-    QCOMPARE(panel.scoreboardTable()->item(0, 4)->text(), QStringLiteral("12 min"));
+    QCOMPARE(panel.scoreboardTable()->item(0, 4)->text(), QStringLiteral("12 minutes"));
 
     emit sup.serviceLine(ServiceRole::Contest, QByteArrayLiteral(
         "SCORE_ROW|1|alice|1|12|720000|fresh-task:WA:2:0,sum-01:AC:0:12"));
@@ -373,8 +373,13 @@ void ShellTest::chartsUseContestResults() {
     QCOMPARE(data.solves, 3);
     const QMap<qulonglong, int> expectedSolves{{0, 1}, {1, 1}, {7, 1}};
     QCOMPARE(data.solvesByMinute, expectedSolves);
-    QTRY_COMPARE(charts->accessibleDescription(),
-                 QStringLiteral("AC: 4. WA: 1. Solves at minute 0: 1. Solves at minute 1: 2. Solves at minute 7: 3"));
+    QTRY_COMPARE(charts->accessibleDescription(), QStringLiteral(
+        "Accepted (AC), 4. Wrong Answer (WA), 1. 1 solve at minute 0. 2 solves at minute 1. 3 solves at minute 7"));
+    panel.findChild<QPushButton*>("contestSubmissions")->click();
+    auto* verdictKey = panel.findChild<QLabel*>("contestVerdictKey");
+    QVERIFY(verdictKey && verdictKey->isVisible());
+    QVERIFY(verdictKey->text().contains(QStringLiteral("Time Limit Exceeded (TLE)")));
+    QVERIFY(verdictKey->text().contains(QStringLiteral("Memory Limit Exceeded (MLE)")));
 }
 
 void ShellTest::contestPalette() {

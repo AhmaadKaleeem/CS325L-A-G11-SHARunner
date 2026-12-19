@@ -26,6 +26,7 @@ Red cells show wrong attempts. New problem columns appear at the end.
 ## Read the charts
 
 Open **Charts** to see verdict counts and cumulative solves for the current contest.
+Read the full verdict names on the chart or in the key above **Submissions**.
 Verdict counts include each judged submission. Queued, late, cancelled and interrupted entries stay outside the counts.
 Solves over time uses the contest minute recorded by the scorer. Each solved team and problem pair contributes once.
 

@@ -356,6 +356,10 @@ QWidget* ContestPanel::buildWorkspace() {
     historyEmpty_ = label(historyPage, QStringLiteral("No submissions yet."), "contestHint");
     historyEmpty_->setWordWrap(true);
     historyLayout->addWidget(historyEmpty_);
+    auto* verdictKey = label(historyPage, QStringLiteral("Verdict Key\n") + contestVerdictKey(), "contestVerdictKey");
+    verdictKey->setAccessibleName(QStringLiteral("Verdict Key"));
+    verdictKey->setWordWrap(true);
+    historyLayout->addWidget(verdictKey);
     history_ = table(historyPage, {"ID", "Team", "Problem", "Language", "State", "Verdict", "Cleanup"},
                      QStringLiteral("Submission history"));
     history_->setItemDelegateForColumn(5, new PillDelegate(dark_, history_));
@@ -542,10 +546,13 @@ void ContestPanel::refreshStandings() {
             const auto fields = entry.split(':');
             if (fields.size() != 4) continue;
             const int column = 4 + problemColumns_.indexOf(fields[0]);
-            if (fields[1] == QLatin1String("AC"))
-                cell(scoreboard_, i, column, fields[3] + QStringLiteral(" min"), QStringLiteral("finished"));
-            else if (fields[1] == QLatin1String("WA") && fields[2].toInt() > 0)
-                cell(scoreboard_, i, column, fields[2] + QStringLiteral(" tries"), QStringLiteral("runtime_error"));
+            if (fields[1] == QLatin1String("AC")) {
+                const QString unit = fields[3] == QLatin1String("1") ? QStringLiteral(" minute") : QStringLiteral(" minutes");
+                cell(scoreboard_, i, column, fields[3] + unit, QStringLiteral("finished"));
+            } else if (fields[1] == QLatin1String("WA") && fields[2].toInt() > 0) {
+                const QString unit = fields[2] == QLatin1String("1") ? QStringLiteral(" try") : QStringLiteral(" tries");
+                cell(scoreboard_, i, column, fields[2] + unit, QStringLiteral("runtime_error"));
+            }
         }
     }
     updateSubmit();
@@ -610,7 +617,7 @@ void ContestPanel::editDuration() {
     layout->addLayout(form);
     auto* shortcuts = new QHBoxLayout;
     for (const int extra : {5, 15, 30}) {
-        auto* button = new QPushButton(QStringLiteral("+%1 min").arg(extra), &dialog);
+        auto* button = new QPushButton(QStringLiteral("+%1 minutes").arg(extra), &dialog);
         shortcuts->addWidget(button);
         connect(button, &QPushButton::clicked, minutes, [minutes, extra] {
             minutes->setValue(minutes->value() + extra);
