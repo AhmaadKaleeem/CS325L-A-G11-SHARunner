@@ -66,7 +66,8 @@ Builds without Qt provide the command-line services. Stop any running judge sess
 
 Select a problem and enter a team name. Choose C, C++ or Python. Paste a solution or open a source file, then select **Submit**.
 
-Select **Contest length** to set the number of minutes. Select **Problems**, then **New problem…** to add a problem during a contest. See the [Contest tab guide](docs/contest-panel.md).
+Select **Contest Length** to set the number of minutes. Open **Code** to read and solve problems.
+Select **Problems**, then **New Problem** to add a problem. See the [Contest tab guide](docs/contest-panel.md).
 
 ## Repository layout
 

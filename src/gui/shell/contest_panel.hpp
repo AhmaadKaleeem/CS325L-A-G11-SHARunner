@@ -35,8 +35,9 @@ signals:
 
 private:
     QWidget* buildClock();
+    QWidget* buildProblemStatement();
     QWidget* buildSubmission();
-    QWidget* buildResults();
+    QWidget* buildWorkspace();
     QWidget* buildProblems();
     void updateClock();
     void updateSubmit();

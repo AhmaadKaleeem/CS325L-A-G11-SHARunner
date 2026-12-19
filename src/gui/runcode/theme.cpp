@@ -58,7 +58,10 @@ QStackedWidget#contestPages, QStackedWidget#contestPages > QWidget { background:
 QLabel#contestClock { font-size: 32px; font-weight: 650; }
 QLabel#contestHint { color: {{text_muted}}; }
 QLabel#contestHint[invalid="true"] { color: {{danger}}; }
-QPlainTextEdit#contestStatement { font-family: sans-serif; padding: 5px; }
+QPlainTextEdit#contestStatement, QPlainTextEdit#statement, QPlainTextEdit#solution {
+    font-family: sans-serif; font-size: 14px; padding: 8px;
+}
+QPlainTextEdit#contestSource, QPlainTextEdit#runSource { font-size: 14px; }
 QLineEdit[invalid="true"] { border: 2px solid {{danger}}; }
 QProgressBar#contestProgress { background: {{editor_bg}}; border: 1px solid {{border}}; border-radius: 4px; }
 QProgressBar#contestProgress::chunk { background: {{primary_border}}; border-radius: 3px; }

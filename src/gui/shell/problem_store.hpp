@@ -17,6 +17,8 @@ struct Draft {
     QString statement;
     QList<TestCase> tests;
     int samples = 0;
+    QString constraints;
+    QString solution;
 };
 
 bool validKey(const QString& key);

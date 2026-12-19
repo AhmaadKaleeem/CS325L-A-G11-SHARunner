@@ -43,10 +43,20 @@ QString create(const QString& directory, const Draft& draft) {
     // Publish the complete directory in one operation.
     QTemporaryDir pending(root.absoluteFilePath(QStringLiteral(".problem-XXXXXX")));
     if (!pending.isValid()) return QStringLiteral("Cannot create a problem in this directory.");
-    const QString statement = draft.title.trimmed() + "\n\n" + draft.statement.trimmed() + '\n';
+    QString statement = draft.title.trimmed() + "\n\n" + draft.statement.trimmed() + '\n';
+    if (!draft.constraints.trimmed().isEmpty())
+        statement += QStringLiteral("\n**Constraints**\n") + draft.constraints.trimmed() + '\n';
+    for (int i = 0; i < draft.samples; ++i) {
+        const auto& sample = draft.tests.at(i);
+        statement += QStringLiteral("\n**Example %1**\nInput\n%2\nOutput\n%3\n")
+                         .arg(i + 1).arg(QString::fromUtf8(sample.input), QString::fromUtf8(sample.output));
+    }
     if (!writeFile(pending.filePath("statement.txt"), statement.toUtf8()) ||
         !writeFile(pending.filePath("samples"), QByteArray::number(draft.samples) + '\n'))
         return QStringLiteral("Cannot save the problem statement or samples.");
+    if (!draft.solution.trimmed().isEmpty() &&
+        !writeFile(pending.filePath("solution.txt"), draft.solution.trimmed().toUtf8() + '\n'))
+        return QStringLiteral("Cannot save the solution guide.");
     for (int i = 0; i < draft.tests.size(); ++i) {
         const QString number = QString::number(i + 1);
         if (!writeFile(pending.filePath(number + ".in"), draft.tests[i].input) ||
