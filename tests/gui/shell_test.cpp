@@ -1,18 +1,25 @@
 #include "gui/runcode/run_code_panel.hpp"
 #include "gui/runcode/run_controller.hpp"
+#include "gui/runcode/theme.hpp"
 #include "gui/shell/contest_controller.hpp"
 #include "gui/shell/contest_panel.hpp"
 #include "gui/shell/main_window.hpp"
+#include "gui/shell/problem_store.hpp"
 #include "gui/shell/supervised_runner_link.hpp"
 #include "gui/shell/supervisor_link.hpp"
 #include "panel.hpp"
 
+#include <QComboBox>
+#include <QDialog>
+#include <QDoubleSpinBox>
 #include <QFile>
 #include <QFileInfo>
 #include <QLabel>
+#include <QPlainTextEdit>
 #include <QPushButton>
 #include <QTableWidget>
 #include <QTemporaryDir>
+#include <QTimer>
 #include <QtTest>
 
 #include <csignal>
@@ -55,6 +62,10 @@ class ShellTest : public QObject {
     Q_OBJECT
 private slots:
     void scoreboardAndHistoryUpdate();
+    void problemStore();
+    void durationPopup();
+    void submitStartsEmpty();
+    void contestPalette();
     void cancelRelaysToCheckerAndRunner();
     void checkerFeedLineBeforeRelease();
     void checkerCrashMarksInterrupted();
@@ -182,6 +193,117 @@ void ShellTest::scoreboardAndHistoryUpdate() {
     QCOMPARE(panel.scoreboardTable()->item(0, 1)->text(), QStringLiteral("alice"));
     QCOMPARE(panel.scoreboardTable()->item(0, 2)->text(), QStringLiteral("1"));
     QCOMPARE(panel.scoreboardTable()->item(0, 3)->text(), QStringLiteral("12"));
+    QCOMPARE(panel.scoreboardTable()->horizontalHeaderItem(4)->text(), QStringLiteral("sum-01"));
+    QCOMPARE(panel.scoreboardTable()->item(0, 4)->text(), QStringLiteral("12 min"));
+
+    emit sup.serviceLine(ServiceRole::Contest, QByteArrayLiteral(
+        "SCORE_ROW|1|alice|1|12|720000|fresh-task:WA:2:0,sum-01:AC:0:12"));
+    emit sup.serviceLine(ServiceRole::Contest, QByteArrayLiteral("SCORE_END|1"));
+    QCOMPARE(panel.scoreboardTable()->horizontalHeaderItem(4)->text(), QStringLiteral("sum-01"));
+    QCOMPARE(panel.scoreboardTable()->horizontalHeaderItem(5)->text(), QStringLiteral("fresh-task"));
+    QCOMPARE(panel.scoreboardTable()->item(0, 5)->text(), QStringLiteral("2 tries"));
+}
+
+void ShellTest::problemStore() {
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    const auto draft = [](const QString& key) {
+        return problem_store::Draft{key, QStringLiteral("Square a number"), QStringLiteral("Print x squared."),
+                                    {{"7\n", "49\n"}}, 1};
+    };
+    QVERIFY(problem_store::create(tmp.path(), draft("z-last")).isEmpty());
+    QVERIFY(problem_store::create(tmp.path(), draft("b-start")).isEmpty());
+    QVERIFY(!problem_store::create(tmp.path(), draft("z-last")).isEmpty());
+    QVERIFY(!problem_store::create(tmp.path(), draft("../bad")).isEmpty());
+    QFile answer(tmp.filePath("z-last/1.out"));
+    QVERIFY(answer.open(QIODevice::ReadOnly));
+    QCOMPARE(answer.readAll(), QByteArray("49\n"));
+    FakeSupervisorLink sup(tmp.path());
+    ContestController controller(sup, tmp.path());
+    QCOMPARE(controller.problems().at(0).key, QStringLiteral("b-start"));
+    QCOMPARE(controller.problems().at(1).key, QStringLiteral("z-last"));
+    QSignalSpy changed(&controller, &ContestController::problemsChanged);
+    QVERIFY(controller.createProblem(draft("a-new")).isEmpty());
+    QCOMPARE(changed.count(), 1);
+    QCOMPARE(controller.problems().last().key, QStringLiteral("a-new"));
+}
+
+void ShellTest::durationPopup() {
+    QTemporaryDir tmp;
+    FakeSupervisorLink sup(tmp.path());
+    ContestController controller(sup);
+    ContestPanel panel(controller);
+    QCOMPARE(panel.timerLabel()->text(), QStringLiteral("--:--"));
+    emit sup.allReady();
+    emit sup.serviceLine(ServiceRole::Contest, QByteArrayLiteral("CONTEST_TIME|120000|3600000"));
+    QCOMPARE(panel.timerLabel()->text(), QStringLiteral("58:00"));
+    QTimer::singleShot(0, &panel, [&] {
+        auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        QVERIFY(dialog);
+        dialog->findChild<QDoubleSpinBox*>("durationMinutes")->setValue(1);
+        QVERIFY(dialog->findChild<QLabel*>("contestHint")->text().contains("Contest ends now"));
+        dialog->findChild<QPushButton*>("durationApply")->click();
+    });
+    panel.findChild<QPushButton*>("contestLengthButton")->click();
+    QCOMPARE(sup.sent.size(), 1);
+    QCOMPARE(sup.sent[0].frame, QStringLiteral("DURATION|%1|60000").arg(sup.sessionToken()));
+    emit sup.serviceLine(ServiceRole::Contest, QByteArrayLiteral("CONTEST_TIME|120000|60000"));
+    QCOMPARE(panel.timerLabel()->text(), QStringLiteral("00:00"));
+}
+
+void ShellTest::submitStartsEmpty() {
+    QTemporaryDir tmp;
+    FakeSupervisorLink sup(tmp.path());
+    ContestController controller(sup, QStringLiteral(TEST_PROBLEMS_DIR));
+    ContestPanel panel(controller);
+    auto* team = panel.findChild<QComboBox*>("contestTeam");
+    QVERIFY(team);
+    QVERIFY(team->currentText().isEmpty());
+    emit sup.allReady();
+    emit sup.serviceLine(ServiceRole::Contest, QByteArrayLiteral("CONTEST_TIME|1000|3600000"));
+    auto* source = panel.findChild<QPlainTextEdit*>("contestSource");
+    QVERIFY(source);
+    source->setPlainText(QStringLiteral("int main(void) { return 0; }"));
+    QVERIFY(!panel.submitButton()->isEnabled());
+    team->setEditText(QStringLiteral("Invalid team"));
+    QVERIFY(!panel.submitButton()->isEnabled());
+    team->setEditText(QStringLiteral("Team.one_2"));
+    QVERIFY(panel.submitButton()->isEnabled());
+    emit sup.serviceLine(ServiceRole::Contest, QByteArrayLiteral("CONTEST_TIME|3600000|3600000"));
+    QVERIFY(!panel.submitButton()->isEnabled());
+    emit sup.serviceLine(ServiceRole::Contest, QByteArrayLiteral("CONTEST_TIME|3600000|3900000"));
+    QVERIFY(panel.submitButton()->isEnabled());
+}
+
+void ShellTest::contestPalette() {
+    QTemporaryDir tmp;
+    FakeSupervisorLink sup(tmp.path());
+    ContestController controller(sup, QStringLiteral(TEST_PROBLEMS_DIR));
+    ContestPanel panel(controller);
+    const QString output = qEnvironmentVariable("SHARUNNER_SCREENSHOTS");
+    for (const bool dark : {false, true}) {
+        for (const QString& tone : {QStringLiteral("ready"), QStringLiteral("finished"),
+                                    QStringLiteral("runtime_error"), QStringLiteral("limit")}) {
+            QColor bg, fg;
+            theme::pill(dark, tone, &bg, &fg);
+            QVERIFY(theme::contrast(bg, fg) >= 4.5);
+        }
+        QVERIFY(theme::contrast(theme::color(dark, "text_muted"), theme::color(dark, "surface")) >= 4.5);
+        if (output.isEmpty()) continue;
+        qApp->setStyleSheet(theme::stylesheet(dark));
+        panel.setDark(dark);
+        for (const QSize size : {QSize(1200, 760), QSize(900, 600)}) {
+            panel.resize(size);
+            panel.show();
+            QApplication::processEvents();
+            QCOMPARE(panel.size(), size);
+            const QString filename = QStringLiteral("%1/contest-%2-%3x%4.png")
+                .arg(output, dark ? QStringLiteral("dark") : QStringLiteral("light"))
+                .arg(size.width()).arg(size.height());
+            QVERIFY(panel.grab().save(filename));
+        }
+    }
+    if (!output.isEmpty()) qApp->setStyleSheet({});
 }
 
 void ShellTest::cancelRelaysToCheckerAndRunner() {
@@ -192,9 +314,11 @@ void ShellTest::cancelRelaysToCheckerAndRunner() {
     emit sup.allReady();
 
     const QString id(32, QLatin1Char('2'));
+    emit sup.serviceLine(ServiceRole::Checker, QStringLiteral("EVAL|%1|sum-01|3").arg(id).toUtf8());
     emit sup.serviceLine(ServiceRole::Contest,
                          QStringLiteral("SUB_STATUS|%1|bob|sum-01|cpp|Queued|-|0/0").arg(id).toUtf8());
     QCOMPARE(panel.historyTable()->rowCount(), 1);
+    QCOMPARE(panel.historyTable()->item(0, 4)->text(), QStringLiteral("Running"));
     panel.historyTable()->selectRow(0);
     QVERIFY(panel.cancelButton()->isEnabled());
 
