@@ -4,7 +4,7 @@
 
 SHA Runner is a desktop online judge for C, C++ and Python. Try your own inputs in practice mode or submit to hidden tests in a contest. The live scoreboard updates as results arrive. No server or account is required.
 
-[Build and run](#requirements) | [User guide](USER_GUIDE.md) | [Repository layout](#repository-layout) | [Research question](docs/research/README.md)
+[Build and run](#build-and-run) | [Launch the GUI](#4-launch-the-gui) | [User guide](USER_GUIDE.md) | [Repository layout](#repository-layout) | [Research question](docs/research/README.md)
 
 ## What it does
 
@@ -16,25 +16,54 @@ SHA Runner is a desktop online judge for C, C++ and Python. Try your own inputs 
 - **Live scoreboard.** ICPC-style ranking by problems solved, then penalty time, updated as verdicts arrive.
 - **Cancel and Clean Kill.** Stop a queued or running submission. The runner terminates the whole process group, escalates to a forced kill after a 500 ms grace period, and reports how many processes were cleaned up.
 
-## Requirements
+## Build and run
 
-- Linux with POSIX process, signal and FIFO support
-- CMake 3.20+, a C11 and C++17 toolchain, and Python 3
-- Qt 6 Widgets and Qt Test for the desktop application and its tests
-- An unprivileged Linux user and a kernel that supports the Runner's Linux process and file APIs
+Use a Linux desktop or Ubuntu under WSL 2 with graphical support (WSLg). On Windows, run these commands in the Ubuntu terminal. Use your regular account to build and run SHA Runner.
 
-On Linux or WSL Ubuntu, clone the repository and build from its root:
+### 1. Install the prerequisites
+
+On Ubuntu, install Git, the C and C++ compilers, CMake, Python 3, and Qt 6.
+
+```sh
+sudo apt update
+sudo apt install git build-essential cmake python3 qt6-base-dev
+```
+
+Other Linux distributions need CMake 3.20 or newer, C11 and C++17 compilers, Python 3, Qt 6 Widgets and Qt Test. Without Qt, CMake builds only the command-line services.
+
+### 2. Get the source
 
 ```sh
 git clone https://github.com/AhmaadKaleeem/sha-runner.git
 cd sha-runner
+```
+
+If you already have the source, open a terminal in the repository root and continue below.
+
+### 3. Build the app and services
+
+```sh
 cmake -S . -B build
 cmake --build build -j4
-ctest --test-dir build --output-on-failure
+```
+
+### 4. Launch the GUI
+
+Run this command from the repository root whenever you want to open SHA Runner.
+
+```sh
 ./build/sharunner-gui ./judging/checker/problems
 ```
 
-Builds without Qt provide the command-line services. Stop any running judge session before running tests that use `/tmp/sharunner`. Use [the integration commands](docs/testing.md) to test only the service boundaries.
+The app loads the bundled problems and starts all three services automatically. Your account needs write access to the problems folder. Close the window to stop the services.
+
+### Optional tests
+
+Close SHA Runner before running the test suite. See [Testing](docs/testing.md) for individual integration checks.
+
+```sh
+ctest --test-dir build --output-on-failure
+```
 
 ## Use the Contest tab
 
