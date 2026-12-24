@@ -1,6 +1,6 @@
 # Use the Contest tab
 
-Start `sharunner-gui` with the path to a writable problems directory. The bundled directory is `module2-242790/checker/problems`.
+Start `sharunner-gui` with the path to a writable problems directory. The bundled directory is `judging/checker/problems`.
 
 ## Set the contest time
 

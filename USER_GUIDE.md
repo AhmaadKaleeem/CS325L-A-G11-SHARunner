@@ -34,7 +34,7 @@ Qt Creator users can open `app/sharunner-gui.pro` to build the desktop app alone
 ## 3. Start the app
 
 ```sh
-./build/sharunner-gui ./module2-242790/checker/problems
+./build/sharunner-gui ./judging/checker/problems
 ```
 
 The argument is a folder of problems. The folder must be writable. The app starts the three services and shows their state. Close the window to stop all services.
@@ -121,7 +121,7 @@ Each folder has its own `README.md` with the exact commands.
 | `graphs/exp01` | Two-slot scheduling in the Runner |
 | `graphs/exp02` | FIFO against LRU replacement in the test-data cache |
 | `graphs/exp03` | Contest priority with aging against shortest job first |
-| `extra-feature/exp04` | Cleanup time of Cancel and Clean Kill |
+| `cancellation/exp04` | Cleanup time of Cancel and Clean Kill |
 
 ## 8. xv6
 

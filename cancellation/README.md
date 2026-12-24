@@ -1,4 +1,4 @@
-# Extra feature: Cancel and Clean Kill
+# Cancel and Clean Kill
 
 The user can cancel a queued or running submission. The Runner stops the whole process tree of the
 submission, not only the first process. The GUI shows how many processes it cleaned up.
@@ -20,10 +20,10 @@ The message formats are in [the IPC protocol](../docs/ipc-protocol.md). The proc
 
 | Part | Owner | Files |
 |---|---|---|
-| Runner: group kill, escalation, reaping | Ahmad | `module1-242820/src/runner/execution_client.cpp`, `execution_host.cpp`, `job_pool.cpp`, `signals.cpp` |
-| Checker: cancelled tests are not compared | Haris | `module2-242790/checker/src/service.c` |
-| Contest: cancel request and state | Sherbaz | `module3-242835/contest/src/service.c` |
-| GUI: cancel button and history column | Sherbaz | `module3-242835/src/gui/shell/contest_panel.cpp`, `contest_controller.cpp` |
+| Runner: group kill, escalation, reaping | Ahmad | `runner/src/runner/execution_client.cpp`, `execution_host.cpp`, `job_pool.cpp`, `signals.cpp` |
+| Checker: cancelled tests are not compared | Haris | `judging/checker/src/service.c` |
+| Contest: cancel request and state | Sherbaz | `competition/contest/src/service.c` |
+| GUI: cancel button and history column | Sherbaz | `competition/src/gui/shell/contest_panel.cpp`, `contest_controller.cpp` |
 
 ## Tests
 

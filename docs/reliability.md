@@ -63,11 +63,11 @@ A second WSL run drove three batches of 100 through Contest, Runner, Checker, an
 Use these findings to prioritize the next changes:
 
 1. Verify overload end to end through Contest and the GUI. Track queue depth, p95 latency, peak RSS, descriptors, and workspace size throughout the run. Test repeated batches in one session to expose growth.
-2. Bound retention of completed Checker evaluations. `module2-242790/checker/src/engine.c` holds a session-long list and scans it by submission ID. Preserve duplicate verdict suppression when reclaiming records.
-3. Move CPU and output supervision apart from launch setup and cleanup in `module1-242820/src/runner/execute.cpp`. Keep FIFO dispatch and submission policy separate in `module1-242820/src/runner/ipc.cpp`. Test changes through existing service interfaces.
+2. Bound retention of completed Checker evaluations. `judging/checker/src/engine.c` holds a session-long list and scans it by submission ID. Preserve duplicate verdict suppression when reclaiming records.
+3. Move CPU and output supervision apart from launch setup and cleanup in `runner/src/runner/execute.cpp`. Keep FIFO dispatch and submission policy separate in `runner/src/runner/ipc.cpp`. Test changes through existing service interfaces.
 4. Finish shared codec use at the service boundaries. Compare accepted frame sets and failure handling before replacing any local parser.
 
-Measured on the source in `module1-242820/src/runner`:
+Measured on the source in `runner/src/runner`:
 
 | File | Lines | Note |
 |---|---|---|

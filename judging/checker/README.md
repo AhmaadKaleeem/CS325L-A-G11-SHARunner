@@ -62,7 +62,7 @@ installed (`qt6-base-dev`). The host passes every Checker stdout line to `feedLi
 dead service with `serviceError`; `panel.hpp` states the ordering it must keep with `RELEASE`.
 
 ```sh
-build/checker/panel/sharunner-panel-demo module2-242790/checker/problems
+build/checker/panel/sharunner-panel-demo judging/checker/problems
 ```
 
 Sample tests show input, expected output, the program's output and the first differing line. Hidden

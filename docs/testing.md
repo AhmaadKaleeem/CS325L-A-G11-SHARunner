@@ -203,3 +203,7 @@ Verified on 19 December 2026 in WSL2 Ubuntu (GCC 15.2, CMake 4.2.3, Qt 6.10.2):
 - **xv6 (`patches/getrunnablecount.patch`):** Applied to pinned MIT xv6-riscv in WSL. QEMU passed the single-hart `proc[]` scan with four busy children and the normal three-hart `runqtest`. Removing the RUNNABLE decrement made the scan fail. The shared three-syscall image remains pending.
 
 The Runner passed the 1,100-submission compile burst. AT-02 returned TLE in 1,009 ms wall time and reaped the child. The full `runner_fault_resource` suite still fails when the live Runner receives a 64 MiB address-space limit. The custom run can lose its terminal reply while Runner stays alive. The failing case passed by itself. The full project gate remains open.
+
+## Product folder migration (24 December 2026)
+
+A clean WSL build with Qt passed all 43 CTest cases and all 16 contract fixtures. Coverage included G11-A-M2 (`runner_ipc`), G11-S-M1 (`score`, `score_cli`), G11-S-M2 (`contest_service`) and service integration (`runner_checker`, `shell`, `full_stack`). Reconfigure old build directories before using the renamed paths.

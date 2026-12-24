@@ -142,7 +142,7 @@ Custom runs have no Accepted or Wrong Answer verdict. The status "Finished" repl
 
 ## Qt structure
 
-One `.hpp` and one `.cpp` per class, in `module1-242820/src/gui/runcode/`. Use `std::` in headers.
+One `.hpp` and one `.cpp` per class, in `runner/src/gui/runcode/`. Use `std::` in headers.
 
 | Class | Job |
 |---|---|
@@ -183,7 +183,7 @@ The Runner sends `CUSTOM_COMPILED` and the panel uses it. See "Custom run status
 
 ## Built state
 
-- Code: `module1-242820/src/gui/runcode/`. Targets: `runcode` (library), `sharunner-runcode` (stand-alone window), `runcode_test` and `runcode_integration_test`. CMake builds them only when Qt 6 Widgets is found.
+- Code: `runner/src/gui/runcode/`. Targets: `runcode` (library), `sharunner-runcode` (stand-alone window), `runcode_test` and `runcode_integration_test`. CMake builds them only when Qt 6 Widgets is found.
 - **Compiling and Running.** The panel shows "Compiling…" from the click. It shows "Running…" when `CUSTOM_COMPILED` arrives. A compile error ends the run from Compiling with `CUSTOM_CE`. Cancel works in both states.
 - The Runner now implements `CUSTOM`. The panel removes `stage/<id>/` and `run/<id>/` after it reads the result.
 - **Output limit.** The panel shows the first 256 KiB of the output. The Runner stops a custom program that writes more than 8 MiB and reports `OLE`. The panel then shows "Output limit exceeded" and the first 256 KiB of the output.

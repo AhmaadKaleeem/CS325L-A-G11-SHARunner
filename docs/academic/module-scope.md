@@ -195,7 +195,7 @@ See [optional research](../research/README.md).
 | R6 | Live experiment and graphs for review under DEC-09. | review pending |
 | R7 | Run Code panel built and wired into the Qt shell. See the live Runner integration tests. | Runner demo ready |
 | X1 | Implementation pending. | no |
-| G1, G2, G3 | Group cancellation, judging and coordinated shutdown are implemented. See test evidence for verified scenarios. EXP-04 is in `extra-feature/exp04`. Remaining fault acceptance checks are open. | partial |
+| G1, G2, G3 | Group cancellation, judging and coordinated shutdown are implemented. See test evidence for verified scenarios. EXP-04 is in `cancellation/exp04`. Remaining fault acceptance checks are open. | partial |
 | RS | not started | no |
 
 See the [test evidence](../testing.md) for the verified Runner scope.

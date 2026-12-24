@@ -1,10 +1,10 @@
 # SHA Runner
 
-A Linux desktop online judge for programming practice, automated code evaluation and competitive programming contests.
+**Practice coding and run timed contests offline on one Linux machine.**
 
-SHA Runner compiles and runs C, C++ and Python submissions under controlled limits, judges them against hidden test cases, and ranks contestants on a live scoreboard. It runs entirely on one machine. No server, account or network connection is needed.
+SHA Runner is a desktop online judge for C, C++ and Python. Try your own inputs in practice mode or submit to hidden tests in a contest. The live scoreboard updates as results arrive. No server or account is required.
 
-Read the [user guide](USER_GUIDE.md) to build, start and use the app.
+[Build and run](#requirements) | [User guide](USER_GUIDE.md) | [Repository layout](#repository-layout) | [Research question](docs/research/README.md)
 
 ## What it does
 
@@ -15,6 +15,33 @@ Read the [user guide](USER_GUIDE.md) to build, start and use the app.
 - **Concurrent judging.** Two execution slots run submissions in parallel while the rest queue.
 - **Live scoreboard.** ICPC-style ranking by problems solved, then penalty time, updated as verdicts arrive.
 - **Cancel and Clean Kill.** Stop a queued or running submission. The runner terminates the whole process group, escalates to a forced kill after a 500 ms grace period, and reports how many processes were cleaned up.
+
+## Requirements
+
+- Linux with POSIX process, signal and FIFO support
+- CMake 3.20+, a C11 and C++17 toolchain, and Python 3
+- Qt 6 Widgets and Qt Test for the desktop application and its tests
+- An unprivileged Linux user and a kernel that supports the Runner's Linux process and file APIs
+
+On Linux or WSL Ubuntu, clone the repository and build from its root:
+
+```sh
+git clone https://github.com/AhmaadKaleeem/sha-runner.git
+cd sha-runner
+cmake -S . -B build
+cmake --build build -j4
+ctest --test-dir build --output-on-failure
+./build/sharunner-gui ./judging/checker/problems
+```
+
+Builds without Qt provide the command-line services. Stop any running judge session before running tests that use `/tmp/sharunner`. Use [the integration commands](docs/testing.md) to test only the service boundaries.
+
+## Use the Contest tab
+
+Select a problem and enter a team name. Choose C, C++ or Python. Paste a solution or open a source file, then select **Submit**.
+
+Select **Contest Length** to set the number of minutes. Open **Code** to read and solve problems.
+Select **Problems**, then **New Problem** to add a problem. See the [Contest tab guide](docs/contest-panel.md).
 
 ## How it works
 
@@ -44,55 +71,31 @@ flowchart LR
 
 Read the full design in [architecture](docs/architecture.md).
 
-## Requirements
-
-- Linux with POSIX process, signal and FIFO support
-- CMake 3.20+, a C11 and C++17 toolchain, and Python 3
-- Qt 6 Widgets and Qt Test for the desktop application and its tests
-- An unprivileged Linux user and a kernel that supports the Runner's Linux process and file APIs
-
-From the repository root in Linux or WSL Ubuntu:
-
-```sh
-cmake -S . -B build
-cmake --build build -j4
-ctest --test-dir build --output-on-failure
-./build/sharunner-gui ./module2-242790/checker/problems
-```
-
-Builds without Qt provide the command-line services. Stop any running judge session before running tests that use `/tmp/sharunner`. Use [the integration commands](docs/testing.md) to test only the service boundaries.
-
-## Use the Contest tab
-
-Select a problem and enter a team name. Choose C, C++ or Python. Paste a solution or open a source file, then select **Submit**.
-
-Select **Contest Length** to set the number of minutes. Open **Code** to read and solve problems.
-Select **Problems**, then **New Problem** to add a problem. See the [Contest tab guide](docs/contest-panel.md).
-
 ## Repository layout
 
-One folder holds each module. Each folder has its own build file and tests.
+The desktop app connects three services. The root CMake project builds all three services and their tests.
 
 | Folder | Content | Owner | Build target | Test names (`ctest -R`) |
 |---|---|---|---|---|
 | `app/` | Qt main window, service supervisor, shell and integration tests. `sharunner-gui.pro` is the Qt project file | all | `sharunner-gui` | `shell`, `runner_checker`, `full_stack` |
-| `module1-242820/` | Member 1 (Ahmad Kaleem Bhatti): Compiler and Runner, Run Code panel | Ahmad | `sharunner-runner`, `sharunner-runcode` | `runner_`, `execute`, `prepare`, `signals`, `resource_monitor`, `runcode` |
-| `module2-242790/` | Member 2 (Haris Mobeen): Checker, Test Manager and the shared IPC library | Haris | `sharunner-checker`, `sha-compare`, `sharunner_ipc` | `compare`, `engine`, `service`, `panel`, `codec`, `framer` |
-| `module3-242835/` | Member 3 (Muhammad Sherbaz Zafar): Contest, Scoreboard and the Contest tab | Sherbaz | `sharunner-contest`, `sha-score` | `score`, `score_cli`, `contest_service`, `problem_set` |
-| `extra-feature/` | Group feature: Cancel and Clean Kill, with experiment EXP-04 in `exp04/` | all | part of the targets above | see its README |
+| `runner/` | Compiler and Runner, Run Code panel | Ahmad | `sharunner-runner`, `sharunner-runcode` | `runner_`, `execute`, `prepare`, `signals`, `resource_monitor`, `runcode` |
+| `judging/` | Checker, Test Manager and the shared IPC library | Haris | `sharunner-checker`, `sha-compare`, `sharunner_ipc` | `compare`, `engine`, `service`, `panel`, `codec`, `framer` |
+| `competition/` | Contest, Scoreboard and the Contest tab | Sherbaz | `sharunner-contest`, `sha-score` | `score`, `score_cli`, `contest_service`, `problem_set` |
+| `cancellation/` | Cancel and Clean Kill, with experiment EXP-04 in `exp04/` | all | part of the targets above | see its README |
 | `xv6/` | xv6-riscv source with the three system calls | all | `make qemu` | `python3 xv6/run_test.py xv6 3` |
 | `patches/` | `member1.patch`, `member2.patch`, `member3.patch`, `combined.patch` | all | none | see "xv6 patches" |
 | `graphs/` | Experiments EXP-01 to EXP-03: scripts, data and graphs | one per member | Python 3 scripts | `test_verify_results.py` in each folder |
 | `report/` | Final report | all | none | none |
 | `docs/` | Design and course documents | all | none | `docs/contract-tests/verify.py` |
 
-## Build and run one module
+## Build a service and run its tests
 
-Build one module with its target. Run its tests with `ctest -R`.
+Build a single service by target name. For the first test run, build the full project so the test binaries and companion services are available.
 
 ```sh
 cmake -S . -B build
 cmake --build build --target sharunner-runner -j4
+cmake --build build -j4
 ctest --test-dir build -R runner --output-on-failure
 ```
 
@@ -101,7 +104,7 @@ Replace `sharunner-runner` and `runner` with a target and a test name from the t
 The Qt app starts the three services and gives them a session token. Start the services with the app, not by hand:
 
 ```sh
-./build/sharunner-gui ./module2-242790/checker/problems
+./build/sharunner-gui ./judging/checker/problems
 ```
 
 The experiments need only Python 3 and the Runner. See the `README.md` in each `graphs/exp0N` folder for the exact command.

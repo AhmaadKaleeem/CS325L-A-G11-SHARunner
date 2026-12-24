@@ -64,7 +64,7 @@ int main(int argc, char* argv[]) {
     }
 
     const QString problemsDir = argc > 1 ? QString::fromLocal8Bit(argv[1])
-                                         : QDir::currentPath() + QStringLiteral("/module2-242790/checker/problems");
+                                         : QDir::currentPath() + QStringLiteral("/judging/checker/problems");
     const QString sessionRoot = QStringLiteral("/tmp/sharunner");
 
     Theme theme(app);

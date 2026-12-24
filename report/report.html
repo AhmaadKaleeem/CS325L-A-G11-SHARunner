@@ -28,7 +28,7 @@
     <tr><td>Haris Mobeen</td><td>242790</td><td>Module 2, Checker and Test Manager</td></tr>
     <tr><td>Muhammad Sherbaz Zafar</td><td>242835</td><td>Module 3, Contest and Scoreboard</td></tr>
   </table>
-  <p style="margin-top:16pt">Repository: github.com/AhmaadKaleeem/CS325L-A-G11-SHARunner</p>
+  <p style="margin-top:16pt">Repository: github.com/AhmaadKaleeem/sha-runner</p>
 </div>
 
 <h2>1. System design</h2>
@@ -66,7 +66,7 @@
 <p>A submission follows this path. Contest sends <code>SUB</code> to the Runner. The Runner sends <code>COMPILED</code> to the Checker. The Checker sends <code>RUN</code> for each test and the Runner answers with <code>RES</code>. The Checker then sends <code>VERDICT</code> to Contest. The verdicts are AC, WA, TLE, MLE, RE, CE and IE. A failure of the judge itself is IE and never WA. More detail is in <code>docs/architecture.md</code>, <code>docs/ipc-protocol.md</code> and <code>docs/state-machines.md</code>.</p>
 
 <h2>2. Module 1, Compiler and Runner (Ahmad Kaleem Bhatti, 242820)</h2>
-<p>Folder <code>module1-242820/</code>. Programs <code>sharunner-runner</code> and <code>sharunner-runcode</code>.</p>
+<p>Folder <code>runner/</code>. Programs <code>sharunner-runner</code> and <code>sharunner-runcode</code>.</p>
 <table>
   <tr><th>Mechanism</th><th>Implementation</th></tr>
   <tr><td>M1 Processes</td><td>The Runner uses <code>fork</code>, <code>setrlimit</code> for CPU, address space and process count, <code>execvp</code> and <code>wait4</code>. Each submission has its own workspace. C and C++ compile first and a failure gives CE. Python is checked with <code>py_compile</code> before it runs.</td></tr>
@@ -75,27 +75,27 @@
   <tr><td>M4 Threads</td><td>A dispatcher thread and a resource monitor thread. The monitor reads <code>/proc/&lt;pid&gt;/status</code> every 50 ms and enforces the wall-clock limit. Its stack size is 256 KB.</td></tr>
   <tr><td>M5 Synchronization</td><td>A counting semaphore <code>run_slots</code> set to 2 and a mutex over the job queue. At most two jobs run at the same time.</td></tr>
   <tr><td>M6 Experiment EXP-01</td><td>FCFS against Round Robin with quanta of 10, 50 and 100 ms on the two slots. Files are in <code>graphs/exp01/</code>.</td></tr>
-  <tr><td>M7 Run Code panel</td><td>Language selector, source editor, custom input, compile errors, output, time, memory, status and a Cancel button. Code is in <code>module1-242820/src/gui/runcode/</code>.</td></tr>
+  <tr><td>M7 Run Code panel</td><td>Language selector, source editor, custom input, compile errors, output, time, memory, status and a Cancel button. Code is in <code>runner/src/gui/runcode/</code>.</td></tr>
   <tr><td>xv6</td><td>System call <code>getcputicks()</code> with test <code>tickstest</code>, in <code>patches/member1.patch</code>.</td></tr>
 </table>
-<p>Tests are in <code>module1-242820/tests/</code>. They cover unit cases, hostile programs and injected faults.</p>
+<p>Tests are in <code>runner/tests/</code>. They cover unit cases, hostile programs and injected faults.</p>
 
 <h2>3. Module 2, Checker and Test Manager (Haris Mobeen, 242790)</h2>
-<p>Folder <code>module2-242790/</code>. Programs <code>sharunner-checker</code> and <code>sha-compare</code>, and the shared library <code>sharunner_ipc</code>.</p>
+<p>Folder <code>judging/</code>. Programs <code>sharunner-checker</code> and <code>sha-compare</code>, and the shared library <code>sharunner_ipc</code>.</p>
 <table>
   <tr><th>Mechanism</th><th>Implementation</th></tr>
   <tr><td>M1 Processes</td><td><code>sha-compare</code> runs once per test through <code>fork</code>, <code>execl</code> and <code>waitpid</code>. The result returns over a pipe, for example <code>WA line=12</code>.</td></tr>
-  <tr><td>M2 IPC</td><td>The shared library in <code>module2-242790/ipc/</code> holds the codec, framer, writer and FIFO code used by all three services.</td></tr>
+  <tr><td>M2 IPC</td><td>The shared library in <code>judging/ipc/</code> holds the codec, framer, writer and FIFO code used by all three services.</td></tr>
   <tr><td>M3 Signals</td><td><code>SIGUSR1</code> asks for queue status. <code>SIGINT</code> stops the service.</td></tr>
   <tr><td>M4 Threads</td><td>A test dispatcher and detached comparator threads. Shutdown waits until no comparator is active.</td></tr>
   <tr><td>M5 Synchronization</td><td>A semaphore <code>pending_tests</code> and a mutex over the results and the verdict.</td></tr>
   <tr><td>M6 Experiment EXP-02</td><td>FIFO against LRU replacement in a test-data cache of 2 to 32 slots. It is a simulation. Files are in <code>graphs/exp02/</code>.</td></tr>
-  <tr><td>M7 Problems and Tests panel</td><td>Qt panel in <code>module2-242790/checker/panel/</code>.</td></tr>
+  <tr><td>M7 Problems and Tests panel</td><td>Qt panel in <code>judging/checker/panel/</code>.</td></tr>
   <tr><td>xv6</td><td>System call <code>getforkcount()</code> with test <code>forkcnttest</code>, in <code>patches/member2.patch</code>.</td></tr>
 </table>
 
 <h2>4. Module 3, Contest and Scoreboard (Muhammad Sherbaz Zafar, 242835)</h2>
-<p>Folder <code>module3-242835/</code>. Programs <code>sharunner-contest</code> and <code>sha-score</code>. The main Qt window is in <code>app/</code>.</p>
+<p>Folder <code>competition/</code>. Programs <code>sharunner-contest</code> and <code>sha-score</code>. The main Qt window is in <code>app/</code>.</p>
 <table>
   <tr><th>Mechanism</th><th>Implementation</th></tr>
   <tr><td>M1 Processes</td><td><code>sha-score</code> ranks the teams. Contest starts it once for each contest.</td></tr>
@@ -104,7 +104,7 @@
   <tr><td>M4 Threads</td><td>An intake thread and a standings thread.</td></tr>
   <tr><td>M5 Synchronization</td><td>A semaphore <code>board_pending</code> and a mutex over submissions and standings.</td></tr>
   <tr><td>M6 Experiment EXP-03</td><td>Priority with Aging against SJF on a steady workload and an end-burst workload. Files are in <code>graphs/exp03/</code>.</td></tr>
-  <tr><td>M7 Contest panel</td><td>Qt panel in <code>module3-242835/src/gui/shell/</code>. The user sets the contest length, picks a problem, submits code and reads the standings. A manager can add problems.</td></tr>
+  <tr><td>M7 Contest panel</td><td>Qt panel in <code>competition/src/gui/shell/</code>. The user sets the contest length, picks a problem, submits code and reads the standings. A manager can add problems.</td></tr>
   <tr><td>xv6</td><td>System call <code>getrunnablecount()</code> with test <code>runqtest</code>, in <code>patches/member3.patch</code>.</td></tr>
 </table>
 <p>Scoring follows ICPC rules. Teams rank by problems solved and then by penalty time. Each wrong attempt adds 20 minutes.</p>
@@ -116,10 +116,10 @@
 <pre>cmake -S . -B build
 cmake --build build -j4
 ctest --test-dir build -LE slow --output-on-failure
-./build/sharunner-gui ./module2-242790/checker/problems</pre>
+./build/sharunner-gui ./judging/checker/problems</pre>
 
 <h2>6. Extra feature, Cancel and Clean Kill</h2>
-<p>A user can cancel a queued or a running submission. The Runner starts each program in its own process group. On cancel it sends <code>SIGTERM</code> to the group, waits 500 ms, sends <code>SIGKILL</code>, reaps every child and reports how many processes it cleaned up. A cancelled submission never reaches comparison and never scores. The window shows the state Cancelled and the number of reaped processes. The files and tests are listed in <code>extra-feature/README.md</code>.</p>
+<p>A user can cancel a queued or a running submission. The Runner starts each program in its own process group. On cancel it sends <code>SIGTERM</code> to the group, waits 500 ms, sends <code>SIGKILL</code>, reaps every child and reports how many processes it cleaned up. A cancelled submission never reaches comparison and never scores. The window shows the state Cancelled and the number of reaped processes. The files and tests are listed in <code>cancellation/README.md</code>.</p>
 <p>A process group is not a container. A child that calls <code>setsid</code> leaves the group and escapes the kill. This limit is described in <code>docs/process-management.md</code>.</p>
 
 <p>Experiment EXP-04 measures the cleanup time. A judged program builds a tree of 1 to 64 processes with depth 1, 4 or 8. The test sends a cancel and measures the time to the CLEANED event. A polite program keeps the default <code>SIGTERM</code> action. A stubborn program ignores <code>SIGTERM</code> in every process. Each case ran 5 times, 160 runs in total.</p>
@@ -128,7 +128,7 @@ ctest --test-dir build -LE slow --output-on-failure
   <tr><td>Polite</td><td>13 to 20 ms</td><td>0 in all runs</td></tr>
   <tr><td>Stubborn</td><td>514 to 517 ms</td><td>0 in all runs</td></tr>
 </table>
-<p>Every run ended with CLEANED and no remaining process. A stubborn program costs the 500 ms grace period plus about 15 ms. The process count and the tree depth do not change this. One polite run with 64 processes took 241 ms. The test ran in WSL on one machine, and another build ran during part of the sweep. The data is in <code>extra-feature/exp04/results/wsl-run/</code>.</p>
+<p>Every run ended with CLEANED and no remaining process. A stubborn program costs the 500 ms grace period plus about 15 ms. The process count and the tree depth do not change this. One polite run with 64 processes took 241 ms. The test ran in WSL on one machine, and another build ran during part of the sweep. The data is in <code>cancellation/exp04/results/wsl-run/</code>.</p>
 <svg width="560" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360" font-family="Times, serif" font-size="12">
 <rect width="640" height="360" fill="white"/>
 <line x1="70" y1="20" x2="70" y2="300" stroke="black"/><line x1="70" y1="300" x2="620" y2="300" stroke="black"/>
@@ -190,7 +190,7 @@ ctest --test-dir build -LE slow --output-on-failure
   <tr><td>EXP-01</td><td>Ahmad</td><td>FCFS against Round Robin on the two Runner slots</td><td><code>graphs/exp01/</code></td></tr>
   <tr><td>EXP-02</td><td>Haris</td><td>FIFO against LRU for the test-data cache</td><td><code>graphs/exp02/</code></td></tr>
   <tr><td>EXP-03</td><td>Sherbaz</td><td>SJF against Priority with Aging on contest workloads</td><td><code>graphs/exp03/</code></td></tr>
-  <tr><td>EXP-04</td><td>Group</td><td>Cleanup time of Cancel and Clean Kill</td><td><code>extra-feature/exp04/</code></td></tr>
+  <tr><td>EXP-04</td><td>Group</td><td>Cleanup time of Cancel and Clean Kill</td><td><code>cancellation/exp04/</code></td></tr>
 </table>
 <p>Each folder has a README with the method, the commands, the limits of the result and the result files.</p>
 

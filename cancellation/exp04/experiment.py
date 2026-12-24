@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "module1-242820" / "tests" / "runner" / "adversarial"))
+sys.path.insert(0, str(ROOT / "runner" / "tests" / "runner" / "adversarial"))
 from harness import Session, leftovers  # noqa: E402
 
 REQUEST_ID = "e" * 32
